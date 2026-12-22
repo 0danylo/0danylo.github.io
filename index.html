@@ -405,8 +405,9 @@ self.onmessage = (e) => {
   }
 
   // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
-  // covers.js lists [image id, count]: the count is how many times the album shows up across
-  // top tracks, saved albums, playlists and recent plays. Each id is a Spotify image at 64, 300 or 640 px.
+  // covers.js lists [image id, count, date]: the count is how many times the album shows up across
+  // top tracks, saved albums, playlists and recent plays; the date is the newest playlist add, album
+  // save or play (none for albums only in top tracks). Each id is a Spotify image at 64, 300 or 640 px.
   const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
   let covers = null;
   let tiles = null;   // the next cover layout, built and loading before it is needed
@@ -416,7 +417,7 @@ self.onmessage = (e) => {
     loadCoverList.started = true;
     const el = document.createElement("script");
     el.src = "covers.js";
-    el.onload = () => { covers = window.COVERS || []; buildTiles(); };
+    el.onload = () => { covers = withLean(window.COVERS || []); buildTiles(); };
     document.head.appendChild(el);
   }
 
@@ -447,6 +448,24 @@ self.onmessage = (e) => {
     return out;
   }
 
+  // How much each cover leans toward the big tiles: frequency and recency count the same, and
+  // together they lean about as much as frequency alone did. Covers with no date count as average.
+  function withLean(list) {
+    const now = Date.now();
+    const freq = list.map((c) => Math.log(c[1] || 1));
+    const rec = list.map((c) => (c[2] ? -Math.log1p(Math.max(0, now - Date.parse(c[2])) / 864e5 / 30) : null));
+    const stats = (a) => {
+      const v = a.filter((x) => x !== null);
+      const m = v.reduce((t, x) => t + x, 0) / (v.length || 1);
+      return [m, Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length || 1)) || 1];
+    };
+    const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
+    return list.map((c, i) => ({
+      id: c[0],
+      lean: (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2,
+    }));
+  }
+
   // Every cover has the same chance, and none repeats on one screen.
   function sample(list, n) {
     const a = list.slice();
@@ -465,7 +484,7 @@ self.onmessage = (e) => {
     const spots = layout(vw, vh).sort((a, b) => b.s - a.s);
     const gumbel = () => -Math.log(-Math.log(Math.random() || 1e-9));
     const ids = sample(covers, spots.length)
-      .map(([id, n]) => ({ id, key: Math.log(n) + 0.8 * gumbel() }))
+      .map(({ id, lean }) => ({ id, key: lean + 0.8 * gumbel() }))
       .sort((a, b) => b.key - a.key)
       .map((c) => c.id);
     const box = document.createElement("div");
