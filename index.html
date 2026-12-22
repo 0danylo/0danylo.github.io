@@ -26,6 +26,23 @@ body {
   transition: opacity 2.6s ease-in-out;
 }
 #field canvas.on { opacity: var(--o, 1); }
+#field { transition: opacity 0.5s; }
+body[data-show] #field { opacity: 0; }
+
+/* What a button shows while hovered: fractals or album covers, scattered. */
+#burst { position: fixed; inset: 0; pointer-events: none; }
+#burst > * {
+  position: absolute;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.35s ease-out, visibility 0s linear 0.35s;
+}
+#burst > .on {
+  opacity: var(--o, 1);
+  visibility: visible;
+  transition: opacity 0.35s ease-out var(--d, 0s), visibility 0s;
+}
+#burst img { border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
 
 main {
   position: relative;
@@ -62,19 +79,20 @@ nav b { font-size: 22px; font-weight: 600; line-height: 1.2; }
 nav span { font-size: 15px; color: #b4b4b8; }
 
 @media (prefers-reduced-motion: reduce) {
-  #field canvas { transition: none; }
+  #field canvas, #field, #burst > *, #burst > .on { transition: none; }
 }
 </style>
 </head>
 <body>
 <div id="field" aria-hidden="true"></div>
+<div id="burst" aria-hidden="true"></div>
 <main>
   <nav id="links">
-    <a href="https://spotify-collage.vercel.app/">
+    <a href="https://spotify-collage.vercel.app/" data-show="covers">
       <b>Spotify tools</b>
       <span>Collages, similar songs and song clusters</span>
     </a>
-    <a href="https://0danylo.github.io/chaos-game/optimized/web/">
+    <a href="https://0danylo.github.io/chaos-game/optimized/web/" data-show="fractals">
       <b>Chaos game</b>
       <span>Build fractals from simple rules</span>
     </a>
@@ -273,7 +291,7 @@ self.onmessage = (e) => {
     Math.max(0, Math.min(a.y + a.s, b.y + b.h) - Math.max(a.y, b.y));
 
   // Tries random spots and keeps the one that covers the buttons and the other fractals least.
-  function place(s) {
+  function place(s, others = live) {
     const vw = innerWidth, vh = innerHeight;
     const r = links.getBoundingClientRect();
     const keep = { x: r.left - 20, y: r.top - 20, w: r.width + 40, h: r.height + 40 };
@@ -281,7 +299,7 @@ self.onmessage = (e) => {
     for (let k = 0; k < 40; k++) {
       const c = { x: rand(-0.15 * s, vw - 0.85 * s), y: rand(-0.15 * s, vh - 0.85 * s), s };
       let score = 3 * overlap(c, keep);
-      for (const it of live) score += overlap(c, { x: it.x, y: it.y, w: it.s, h: it.s });
+      for (const it of others) score += overlap(c, { x: it.x, y: it.y, w: it.s, h: it.s });
       if (score < bestScore) { best = c; bestScore = score; }
       if (score === 0) break;
     }
@@ -333,6 +351,110 @@ self.onmessage = (e) => {
   for (let i = 0; i < count; i++) {
     if (still) spawn();
     else setTimeout(spawn, i * 650 + rand(0, 400));
+  }
+
+  // ---------- hover bursts ----------
+  // Album covers from the Spotify account behind the Spotify tools (most played and saved albums), 300px.
+  const COVERS = [
+    "https://i.scdn.co/image/ab67616d00001e02bd6edefb1589e7a360c93be5", "https://i.scdn.co/image/ab67616d00001e0259da88e88cfe81ea1439c40b",
+    "https://i.scdn.co/image/ab67616d00001e0298d681ce7c89701dd8d5ca0b", "https://i.scdn.co/image/ab67616d00001e0203e3ce4b238512cfb42dbc95",
+    "https://i.scdn.co/image/ab67616d00001e028155dc4dae262f31d39d8296", "https://i.scdn.co/image/ab67616d00001e02b647ad64a70396dda26514e3",
+    "https://i.scdn.co/image/ab67616d00001e02d581e4b339c05d37a96be5ea", "https://i.scdn.co/image/ab67616d00001e02b41939273ee87a2d5b480b49",
+    "https://i.scdn.co/image/ab67616d00001e0236c6274f26f3633b3dbb97de", "https://i.scdn.co/image/ab67616d00001e027de9e4c19a7bf6d46562bbb1",
+    "https://i.scdn.co/image/ab67616d00001e02f57e09c6d4d2c77af5047d12", "https://i.scdn.co/image/ab67616d00001e0258267bd34420a00d5cf83a49",
+    "https://i.scdn.co/image/ab67616d00001e027e9a535fa10fcf9bc311b3f4", "https://i.scdn.co/image/ab67616d00001e02d57e3b601a8171f7e122b2ea",
+    "https://i.scdn.co/image/ab67616d00001e029a3446ba8c977f0efa3657f8", "https://i.scdn.co/image/ab67616d00001e02b684961ef83292bdb20e66b6",
+    "https://i.scdn.co/image/ab67616d00001e02943b30cf86f0edd3fc5a3221", "https://i.scdn.co/image/ab67616d00001e026303e49068390e217e2734fd",
+    "https://i.scdn.co/image/ab67616d00001e027842460664ea388ee1f40330", "https://i.scdn.co/image/ab67616d00001e02d0e8225109806fd9be09175a",
+    "https://i.scdn.co/image/ab67616d00001e020d01ad801e7771879643d1b5", "https://i.scdn.co/image/ab67616d00001e0264aca33327d55f8308ab85ab",
+    "https://i.scdn.co/image/ab67616d00001e026da4ec0bce9baf42436db10a", "https://i.scdn.co/image/ab67616d00001e0278139944e81053954b61b4b4",
+    "https://i.scdn.co/image/ab67616d00001e0252e61456aa4995ba48d94e30", "https://i.scdn.co/image/ab67616d00001e0277aaf8bf267edce4b7878635",
+    "https://i.scdn.co/image/ab67616d00001e02ed321b5b9c9f7840fa314a87", "https://i.scdn.co/image/ab67616d00001e028c8da925f598381b2e2cc45f",
+    "https://i.scdn.co/image/ab67616d00001e02429f9ba4e67ea3d5dfd5ad73", "https://i.scdn.co/image/ab67616d00001e027c070d51294bbef17b9f3f15",
+    "https://i.scdn.co/image/ab67616d00001e025baaac94e0de2cbec4341d23", "https://i.scdn.co/image/ab67616d00001e02733af86f8dea9692a3f59d29",
+    "https://i.scdn.co/image/ab67616d00001e022fcb0a3c7a66e516b11cd26e", "https://i.scdn.co/image/ab67616d00001e02dead0548b222459aa1a27ef9",
+    "https://i.scdn.co/image/ab67616d00001e02730e327760fe592ad69bf18e", "https://i.scdn.co/image/ab67616d00001e02bd6f8ac82dc5fe1028c14f7d",
+    "https://i.scdn.co/image/ab67616d00001e02fca71eb666581ea252c1c8bb", "https://i.scdn.co/image/ab67616d00001e02155eb91b1a50d52da39291ab",
+    "https://i.scdn.co/image/ab67616d00001e0204481c826dd292e5e4983b3f", "https://i.scdn.co/image/ab67616d00001e023e2331ff09f59ea3c87fe5d6",
+    "https://i.scdn.co/image/ab67616d00001e02f661a8b1c90b36d69b82f93e", "https://i.scdn.co/image/ab67616d00001e026c7112082b63beefffe40151",
+    "https://i.scdn.co/image/ab67616d00001e0272f4d442ace116af7bb18a68", "https://i.scdn.co/image/ab67616d00001e020f9d33cae4a0275e8fd28b93",
+    "https://i.scdn.co/image/ab67616d00001e02fe5aaa0e97808469c29b066b", "https://i.scdn.co/image/ab67616d00001e02c3b3a0dc476263bde99e33d2",
+    "https://i.scdn.co/image/ab67616d00001e02e80cb2f894b5b57ca3b74f96", "https://i.scdn.co/image/ab67616d00001e027df599908b93672e6b84f225",
+  ];
+
+  const burst = document.getElementById("burst");
+  const sets = { fractals: [], covers: [] };
+  const BURST_MAX = 18;
+
+  // Only screens with a mouse get the bursts, so phones load nothing extra.
+  if (matchMedia("(hover: hover)").matches) {
+    // Render fractals ahead of time so they appear the moment a button is hovered.
+    setTimeout(async () => {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const W = Math.round(280 * dpr);
+      const picks = PRESETS.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, BURST_MAX);
+      for (const index of picks) {
+        const { rgba } = await draw(index, W);
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = W;
+        cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
+        burst.appendChild(cv);
+        sets.fractals.push(cv);
+      }
+    }, 800);
+
+    setTimeout(() => {
+      for (const src of COVERS) {
+        const img = new Image();
+        img.alt = "";
+        img.decoding = "async";
+        img.referrerPolicy = "no-referrer";
+        img.src = src;
+        img.onerror = () => { img.remove(); sets.covers = sets.covers.filter((x) => x !== img); };
+        burst.appendChild(img);
+        sets.covers.push(img);
+      }
+    }, 1200);
+  }
+
+  function show(kind) {
+    hide();
+    const pool = sets[kind];
+    if (!pool || !pool.length) return;
+    document.body.dataset.show = kind;
+    const base = Math.sqrt(innerWidth * innerHeight);
+    const lo = kind === "covers" ? Math.max(80, base * 0.09) : Math.max(100, base * 0.13);
+    const hi = kind === "covers" ? Math.max(lo + 20, Math.min(200, base * 0.15)) : Math.max(lo + 40, Math.min(280, base * 0.25));
+    const r = links.getBoundingClientRect();
+    const free = Math.max(0, innerWidth * innerHeight - (r.width + 40) * (r.height + 40));
+    const n = Math.min(pool.length, kind === "covers" ? 30 : BURST_MAX, Math.round(free / ((lo + hi) / 2) ** 2 * 0.55));
+    const chosen = [...pool].sort(() => Math.random() - 0.5).slice(0, n);
+    const placed = [];
+    chosen.forEach((el, i) => {
+      const s = Math.round(rand(lo, hi));
+      const spot = place(s, placed);
+      placed.push(spot);
+      Object.assign(el.style, { left: spot.x + "px", top: spot.y + "px", width: s + "px", height: s + "px" });
+      // fractals get the same tilt as the background ones; covers stay upright
+      if (kind === "fractals") {
+        el.style.transform = `rotate(${rand(-18, 18).toFixed(1)}deg)`;
+        el.style.setProperty("--o", rand(0.6, 0.95).toFixed(2));
+      }
+      el.style.setProperty("--d", (i * 0.035).toFixed(3) + "s");
+      el.classList.add("on");
+    });
+  }
+
+  function hide() {
+    delete document.body.dataset.show;
+    for (const el of burst.children) el.classList.remove("on");
+  }
+
+  for (const a of links.querySelectorAll("a[data-show]")) {
+    a.addEventListener("mouseenter", () => show(a.dataset.show));
+    a.addEventListener("focus", () => show(a.dataset.show));
+    a.addEventListener("mouseleave", hide);
+    a.addEventListener("blur", hide);
   }
 }
 </script>
