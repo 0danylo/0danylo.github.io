@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects</title>
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath fill='%23fff' d='M16 3 29 27H3Zm0 8-6.5 12h13Z'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: #000;
+  color: #f2f2f2;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x: clip;
+}
+
+/* The fractals sit in a fixed layer behind everything and ignore the pointer. */
+#field { position: fixed; inset: 0; pointer-events: none; }
+#field canvas {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 2.6s ease-in-out;
+}
+#field canvas.on { opacity: var(--o, 1); }
+
+main {
+  position: relative;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+}
+nav {
+  width: min(736px, 100%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+nav a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 1 360px;
+  padding: 20px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  background: rgba(8, 8, 10, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+nav a:hover { border-color: rgba(255, 255, 255, 0.6); background: rgba(20, 20, 24, 0.8); }
+nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+nav b { font-size: 22px; font-weight: 600; line-height: 1.2; }
+nav span { font-size: 15px; color: #b4b4b8; }
+
+@media (prefers-reduced-motion: reduce) {
+  #field canvas { transition: none; }
+}
+</style>
+</head>
+<body>
+<div id="field" aria-hidden="true"></div>
+<main>
+  <nav id="links">
+    <a href="https://spotify-collage.vercel.app/">
+      <b>Spotify tools</b>
+      <span>Collages, similar songs and song clusters</span>
+    </a>
+    <a href="https://0danylo.github.io/chaos-game/optimized/web/">
+      <b>Chaos game</b>
+      <span>Build fractals from simple rules</span>
+    </a>
+  </nav>
+</main>
+
+<!-- Chaos game renderer, run in a worker. Same rules as the explorer at /chaos-game/optimized/web/. -->
+<script type="text/plain" id="worker-src">
+"use strict";
+function seedRng(seed) {
+  let s = seed >>> 0;
+  const next = () => {
+    s = (s + 0x9e3779b9) | 0;
+    let z = s;
+    z = Math.imul(z ^ (z >>> 16), 0x85ebca6b);
+    z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35);
+    return (z ^ (z >>> 16)) >>> 0;
+  };
+  return [next(), next(), next(), next()];
+}
+
+self.onmessage = (e) => {
+  const m = e.data;
+  const W = m.W, verts = m.verts, V = verts.length / 2;
+  const count = new Uint32Array(W * W);
+  const rule = m.rule === "circle" ? 1 : m.rule === "restrict" ? 2 : 0;
+  const forb = new Uint8Array(V);
+  for (const d of m.blocked) forb[d] = 1;
+  const n = Math.max(1, m.nsame | 0);
+  const hist = new Int32Array(n), raw = !!m.raw;
+  const cx = W / 2, cy = W / 2, r2 = m.r * m.r, f = 1 / m.jump;
+  let [a, b, c, d] = seedRng(m.seed);
+  let px = verts[0], py = verts[1], burn = 64, drawn = 0, tries = 0;
+  const want = m.points, maxTries = want * 64 + 4096;
+
+  while (drawn < want && tries < maxTries) {
+    tries++;
+    const ab = (a + b) | 0;
+    d = (d + 1) | 0;
+    const t0 = (ab + d) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21) | (c >>> 11);
+    c = (c + t0) | 0;
+    const j = ((t0 >>> 0) * V / 4294967296) | 0;
+
+    if (rule === 2) {
+      let same = true;
+      for (let k = 1; k < n; k++) if (hist[k] !== hist[0]) { same = false; break; }
+      let off = j - hist[n - 1];
+      if (off < 0) off += V;
+      const blocked = same && forb[off] === 1;
+      if (raw || !blocked) {
+        for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1];
+        hist[n - 1] = j;
+      }
+      if (blocked) continue;
+    }
+
+    const nx = px + (verts[2 * j] - px) * f;
+    const ny = py + (verts[2 * j + 1] - py) * f;
+    if (rule === 1) {
+      const dx = nx - cx, dy = ny - cy;
+      if (dx * dx + dy * dy < r2) continue;
+    }
+    px = nx; py = ny;
+    if (burn > 0) { burn--; continue; }
+    const x = px | 0, y = py | 0;
+    if (x >= 0 && x < W && y >= 0 && y < W) count[y * W + x]++;
+    drawn++;
+  }
+
+  // White points on a clear background; brightness on a log scale goes into alpha.
+  let max = 0;
+  for (let i = 0; i < count.length; i++) if (count[i] > max) max = count[i];
+  const out = new Uint8ClampedArray(W * W * 4);
+  const lm = Math.log1p(max) || 1;
+  for (let i = 0, o = 0; i < count.length; i++, o += 4) {
+    const k = count[i];
+    if (k === 0) continue;
+    out[o] = out[o + 1] = out[o + 2] = 255;
+    out[o + 3] = 255 * Math.log1p(k) / lm;
+  }
+  postMessage({ id: m.id, W, rgba: out.buffer }, [out.buffer]);
+};
+</script>
+
+<script>
+{
+  "use strict";
+  // The 50 fractals saved by main.py in the chaos-game repo, as [function, ...arguments].
+  const PRESETS = [
+    ["nflake", 3, 2], ["nflake", 3, 2.8], ["nflake", 4, 2.25], ["nflake", 5, 2], ["nflake", 6, 1.8], ["carpet", 1.5, 0],
+    ["vicsek", 1.5, 0], ["avoiding_center_circle", 100, 1.9], ["avoiding_center_circle", 100, 2],
+    ["avoiding_center_circle", 100, 2.5], ["no_neighbors_n_away_cw", 3, 1, 2.667], ["no_neighbors_n_away_cw", 4, 2, 2],
+    ["no_neighbors_n_away_cw", 5, 1, 2], ["no_neighbors_n_away_cw", 5, 2, 2], ["no_repeats_if_last_n_same", 4, 2, 2],
+    ["no_repeats_if_last_n_same", 5, 1, 1.69], ["no_repeats_if_last_n_same", 5, 1, 2.59],
+    ["no_repeats_if_last_n_same", 6, 1, 1.7], ["no_repeats_if_last_n_same", 6, 4, 2],
+    ["no_neighbors_if_last_n_same", 4, 2, 2], ["no_neighbors_if_last_n_same", 4, 2, 2.6],
+    ["no_neighbors_if_last_n_same", 4, 3, 2.6], ["no_neighbors_if_last_n_same", 4, 2, 3.15],
+    ["no_neighbors_if_last_n_same", 5, 2, 2], ["no_neighbors_if_last_n_same", 5, 2, 2.6],
+    ["no_neighbors_if_last_n_same", 6, 1, 2], ["no_neighbors_if_last_n_same", 6, 2, 2],
+    ["no_cw_neighbor_if_last_n_same", 4, 2, 2], ["no_cw_neighbor_if_last_n_same", 5, 10, 2],
+    ["no_cw_neighbor_if_last_n_same", 6, 1, 1.5], ["no_cw_neighbor_if_last_n_same", 6, 1, 1.8],
+    ["no_cw_neighbor_if_last_n_same", 6, 1, 1.9], ["no_cw_neighbor_if_last_n_same", 6, 1, 2],
+    ["no_cw_neighbor_if_last_n_same", 6, 10, 1.85], ["no_cw_neighbor_if_last_n_same", 8, 10, 1.7],
+    ["restricted_fractal_2", 3, 2], ["restricted_fractal_2", 3, 2.8], ["restricted_fractal_2", 4, 2.25],
+    ["restricted_fractal_2", 5, 2], ["restricted_fractal_2", 6, 1.8], ["no_cw_neighbors_2", 4, 2.615],
+    ["no_cw_neighbors_2", 4, 3.15], ["no_cw_neighbors_2", 5, 1.97], ["no_cw_neighbors_2", 5, 2.24],
+    ["no_cw_neighbors_2", 5, 2.42], ["no_cw_neighbors_2", 6, 1.7], ["no_cw_neighbors_2", 6, 2],
+    ["no_cw_neighbors_2", 6, 2.2], ["no_cw_neighbors_2", 8, 1.8], ["avoiding_center_circle", 200, 2.5],
+  ];
+
+  // Turns a preset into rule settings. Blocked steps are signed: -1 is the vertex before the last one.
+  function presetState([fn, ...a]) {
+    const s = { rule: "polygon", sides: 4, mid: false, center: false, jump: 2, radius: 0, blocked: [], nsame: 1, raw: false };
+    switch (fn) {
+      case "nflake": Object.assign(s, { sides: a[0], jump: a[1] }); break;
+      case "carpet": Object.assign(s, { mid: true, jump: a[0] }); break;
+      case "vicsek": Object.assign(s, { center: true, jump: a[0] }); break;
+      case "avoiding_center_circle": Object.assign(s, { rule: "circle", radius: a[0] / 950, jump: a[1] }); break;
+      case "no_neighbors_n_away_cw": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [-a[1]], jump: a[2] }); break;
+      case "no_repeats_if_last_n_same": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [0], nsame: a[1], jump: a[2] }); break;
+      case "no_neighbors_if_last_n_same": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [1, -1], nsame: a[1], jump: a[2] }); break;
+      case "no_cw_neighbor_if_last_n_same": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [-1], nsame: a[1], jump: a[2] }); break;
+      case "restricted_fractal_2": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [0, -1], raw: true, jump: a[1] }); break;
+      case "no_cw_neighbors_2": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [-1, -2], jump: a[1] }); break;
+    }
+    return s;
+  }
+
+  // Same layout as get_reg_poly_vertices in main.py, scaled to W.
+  function vertices(s, W) {
+    const bd = Math.round(W * 0.025), size = W - 2 * bd, n = s.sides;
+    let v = [];
+    if (n === 3) {
+      v = [[bd + size / 2, bd], [bd, bd + size * Math.sqrt(3) / 2], [bd + size, bd + size * Math.sqrt(3) / 2]];
+    } else if (n === 4) {
+      v = [[bd, bd], [bd + size, bd], [bd + size, bd + size], [bd, bd + size]];
+    } else {
+      for (let i = 0; i < n; i++) {
+        const t = 2 * Math.PI * i / n - Math.PI / 2;
+        v.push([W / 2 + (size / 2) * Math.cos(t), W / 2 + (size / 2) * Math.sin(t)]);
+      }
+    }
+    if (s.mid) v = v.flatMap((p, i) => { const q = v[(i + 1) % v.length]; return [p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]]; });
+    if (s.center) v.push([W / 2, W / 2]);
+    return { v, size };
+  }
+
+  const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker-src").textContent], { type: "text/javascript" })));
+  const pending = new Map();
+  let nextId = 1;
+  worker.onmessage = (e) => {
+    const cb = pending.get(e.data.id);
+    pending.delete(e.data.id);
+    if (cb) cb(e.data);
+  };
+
+  function draw(index, W) {
+    const s = presetState(PRESETS[index]);
+    const { v, size } = vertices(s, W);
+    const V = v.length;
+    const id = nextId++;
+    return new Promise((resolve) => {
+      pending.set(id, resolve);
+      worker.postMessage({
+        id, W, verts: Float64Array.from(v.flat()),
+        points: Math.min(2500000, Math.round(W * W * 2.2)), jump: s.jump, rule: s.rule,
+        r: s.radius * size, blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))],
+        nsame: s.nsame, raw: s.raw, seed: Math.floor(Math.random() * 2 ** 31),
+      });
+    });
+  }
+
+  // ---------- placement ----------
+  const field = document.getElementById("field");
+  const links = document.getElementById("links");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const live = new Set();
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+
+  let deck = [];
+  function nextIndex() {
+    const showing = new Set([...live].map((it) => it.index));
+    for (let tries = 0; tries < 60; tries++) {
+      if (!deck.length) deck = PRESETS.map((_, i) => i).sort(() => Math.random() - 0.5);
+      const i = deck.pop();
+      if (!showing.has(i)) return i;
+    }
+    return Math.floor(Math.random() * PRESETS.length);
+  }
+
+  const overlap = (a, b) =>
+    Math.max(0, Math.min(a.x + a.s, b.x + b.w) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.s, b.y + b.h) - Math.max(a.y, b.y));
+
+  // Tries random spots and keeps the one that covers the buttons and the other fractals least.
+  function place(s) {
+    const vw = innerWidth, vh = innerHeight;
+    const r = links.getBoundingClientRect();
+    const keep = { x: r.left - 20, y: r.top - 20, w: r.width + 40, h: r.height + 40 };
+    let best = null, bestScore = Infinity;
+    for (let k = 0; k < 40; k++) {
+      const c = { x: rand(-0.15 * s, vw - 0.85 * s), y: rand(-0.15 * s, vh - 0.85 * s), s };
+      let score = 3 * overlap(c, keep);
+      for (const it of live) score += overlap(c, { x: it.x, y: it.y, w: it.s, h: it.s });
+      if (score < bestScore) { best = c; bestScore = score; }
+      if (score === 0) break;
+    }
+    return best;
+  }
+
+  // Sizes scale with the screen; the count fills the space the buttons leave free.
+  function sizes() {
+    const base = Math.sqrt(innerWidth * innerHeight);
+    const lo = Math.max(110, base * 0.17), hi = Math.max(lo + 40, Math.min(460, base * 0.36));
+    const r = links.getBoundingClientRect();
+    const free = Math.max(0, innerWidth * innerHeight - (r.width + 40) * (r.height + 40));
+    const count = Math.round(Math.min(14, Math.max(5, free / ((lo + hi) / 2) ** 2 * 0.6)));
+    return { lo, hi, count };
+  }
+
+  async function spawn() {
+    while (document.hidden) await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true }));
+    const { lo, hi } = sizes();
+    const s = Math.round(rand(lo, hi));
+    const it = { index: nextIndex(), s, ...place(s) };
+    live.add(it);
+
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const W = Math.round(s * dpr);
+    const { rgba } = await draw(it.index, W);
+
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = W;
+    cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
+    Object.assign(cv.style, {
+      left: it.x + "px", top: it.y + "px", width: s + "px", height: s + "px",
+      transform: `rotate(${rand(-18, 18).toFixed(1)}deg)`,
+    });
+    cv.style.setProperty("--o", rand(0.55, 0.95).toFixed(2));
+    field.appendChild(cv);
+    if (still) { cv.classList.add("on"); return; }
+
+    // fade in, hold, fade out, then make room for the next one
+    cv.getBoundingClientRect();
+    cv.classList.add("on");
+    setTimeout(() => {
+      cv.classList.remove("on");
+      setTimeout(() => { cv.remove(); live.delete(it); spawn(); }, 2700);
+    }, rand(6000, 11000));
+  }
+
+  const { count } = sizes();
+  for (let i = 0; i < count; i++) {
+    if (still) spawn();
+    else setTimeout(spawn, i * 650 + rand(0, 400));
+  }
+}
+</script>
+</body>
+</html>
