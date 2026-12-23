@@ -3,9 +3,10 @@
 "use strict";
 const { burst, rand } = hub;
 // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
-// data/covers.js lists [image id, count, date]: the count is how many times the album shows up across
-// top tracks, saved albums, playlists and recent plays; the date is the newest playlist add, album
-// save or play (none for albums only in top tracks). Each id is a Spotify image at 64, 300 or 640 px.
+// data/covers.js lists [image id, count, date, soundtrack]: the count is how many times the album shows
+// up across top tracks, saved albums, playlists and recent plays; the date is the newest playlist add,
+// album save or play (none for albums only in top tracks); soundtracks are marked 1 and only get the
+// smallest tiles. Each id is a Spotify image at 64, 300 or 640 px.
 const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
 let covers = null;
 let tiles = null;   // the next cover layout, built and loading before it is needed
@@ -65,6 +66,7 @@ function withLean(list) {
   const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
   return list.map((c, i) => ({
     id: c[0],
+    soundtrack: c[3] === 1,
     lean: (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2,
   }));
 }
@@ -86,10 +88,13 @@ function buildTiles() {
   // biggest tiles first; the covers that show up most often lean toward them
   const spots = layout(vw, vh).sort((a, b) => b.s - a.s);
   const gumbel = () => -Math.log(-Math.log(Math.random() || 1e-9));
-  const ids = sample(covers, spots.length)
-    .map(({ id, lean }) => ({ id, key: lean + 0.8 * gumbel() }))
-    .sort((a, b) => b.key - a.key)
-    .map((c) => c.id);
+  const order = sample(covers, spots.length)
+    .map((c) => ({ ...c, key: c.lean + 0.8 * gumbel() }))
+    .sort((a, b) => b.key - a.key);
+  // soundtracks skip the bigger tiles and wait for the smallest ones
+  const small = spots[spots.length - 1].s, big = spots.filter((t) => t.s > small).length;
+  const first = new Set(order.filter((c) => !c.soundtrack).slice(0, big));
+  const ids = [...first, ...order.filter((c) => !first.has(c))].map((c) => c.id);
   const box = document.createElement("div");
   box.className = "tiles";
   const dpr = Math.min(2, devicePixelRatio || 1);
