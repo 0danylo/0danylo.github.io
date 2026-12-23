@@ -90,9 +90,8 @@ function randomSettings() {
   const many = sides > 8;
   if (rule === "polygon") s.jump = many ? R(1.3, 1.9) : R(1.4, 2.5);
   // the center to avoid: a circle or, as in the explorer, a triangle, square, pentagon, hexagon
-  // or octagon. A circle about 30% of the time; of the polygons, the same lean as the sides: 3
-  // to 6 four times as likely as the octagon.
-  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
+  // or octagon, the polygons evenly
+  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 3, 4, 5, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
   if (rule === "restrict") {
     s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
     s.nsame = pick([1, 1, 1, 2, 2, 3]);
