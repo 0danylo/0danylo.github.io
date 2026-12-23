@@ -520,7 +520,12 @@ self.onmessage = (e) => {
     loadCoverList.started = true;
     const el = document.createElement("script");
     el.src = "covers.js";
-    el.onload = () => { covers = withLean(window.COVERS || []); buildTiles(); };
+    el.onload = () => {
+      covers = withLean(window.COVERS || []);
+      buildTiles();
+      // reached by Tab before the list arrived: show it now if that button still has focus
+      if (current && current.dataset.show === "covers") showCovers(current);
+    };
     document.head.appendChild(el);
   }
 
