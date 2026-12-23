@@ -15,14 +15,23 @@ function svgEl(name, attrs, parent) {
 }
 
 // A random walk scaled to 0..1. "hold" keeps the value for some steps (for steps). "jumpy"
-// jumps to a new spot each step, often near the top or bottom of its range.
+// stays high, low or in between for a while, wavering a little, then jumps to another of the
+// three: each stay lasts about 5 to 14% of the steps.
 function walk(n, hold, jumpy) {
   const v = [Math.random()];
   const drift = rand(-0.6, 0.6);
+  const LEVELS = [[0, 0.18], [0.82, 1], [0.35, 0.65]];
+  let band = Math.floor(Math.random() * 2), level = rand(...LEVELS[band]), left = 0;
   for (let i = 1; i < n; i++) {
     if (jumpy) {
-      const r = Math.random() < 0.35 ? (Math.random() < 0.5 ? rand(0, 0.12) : rand(0.88, 1)) : Math.random();
-      v.push(v[i - 1] * 0.25 + r * 0.75);
+      if (left <= 0) {
+        // mostly between the top and bottom, sometimes to the middle
+        band = band === 2 ? Math.floor(Math.random() * 2) : Math.random() < 0.75 ? 1 - band : 2;
+        level = rand(...LEVELS[band]);
+        left = Math.max(2, Math.round(n * rand(0.05, 0.14)));
+      }
+      left--;
+      v.push(Math.min(1, Math.max(0, level + rand(-0.05, 0.05))));
     } else {
       v.push(hold && Math.random() < 0.35 ? v[i - 1] : v[i - 1] + drift + rand(-1, 1));
     }
