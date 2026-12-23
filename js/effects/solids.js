@@ -143,7 +143,7 @@ w = gain * (1.0 - 0.4 * t);
 const SOLID_FS = `precision mediump float;
 varying float w;
 void main() { gl_FragColor = vec4(w, w, w, 1.0); }`;
-const EXPLORER = "https://0danylo.github.io/chaos-game/optimized/web/3d/";
+const EXPLORER = "https://0danylo.github.io/chaos-game-3d/";
 let solid = null;
 
 function stopSolid(now) {
