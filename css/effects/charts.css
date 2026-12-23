@@ -1,0 +1,19 @@
+/* Charted: made-up graphs draw themselves across the screen, left to right. */
+#burst svg.charts { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+#burst .charts .grid { stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; shape-rendering: crispEdges; }
+#burst .charts path {
+  fill: none;
+  stroke: #338ced;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+}
+#burst .charts circle { fill: #338ced; stroke: #000; stroke-width: 2; opacity: 0; }
+#burst .charts.drawn path { stroke-dashoffset: 0; transition: stroke-dashoffset var(--t, 1.2s) linear var(--d, 0s); }
+#burst .charts.drawn circle { opacity: 1; transition: opacity 0.15s var(--d, 0s); }
+
+@media (prefers-reduced-motion: reduce) {
+  #burst .charts * { transition: none !important; }
+}

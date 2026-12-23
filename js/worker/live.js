@@ -1,0 +1,229 @@
+// Chaos game hover: the zoomed, turned fractal drawn live into an OffscreenCanvas.
+// Uses game() and shade() from engine.js.
+"use strict";
+// Live mode: draws into an OffscreenCanvas a few points at a time, then faster and faster,
+// so the fractal can be seen building up.
+// Zoomed in, most points of the plain chaos game land off screen. Polygon and Block vertices
+// only ever move toward a vertex, so the point after the next L moves is r^L * q + c_w, where q
+// is the point now and w is the list of those L picks. This keeps the lists whose copy of the
+// whole shape touches the w x h screen; each step then plots one of them, chosen with the chance
+// the rule gives it from the current state, so nearly every point lands on screen. Taken from
+// the Chaos game explorer. Returns null where it doesn't apply (Avoid circle, blocked picks
+// counted with a history longer than 1) and { empty: true } when nothing can land on screen.
+function buildLists(m, w, h) {
+  const verts = m.verts, V = verts.length / 2, n = Math.max(1, m.nsame | 0);
+  const forb = new Uint8Array(V);
+  for (const d of m.blocked) forb[d] = 1;
+  const restrict = m.rule === "restrict", raw = restrict && !!m.raw;
+  const r = 1 - 1 / m.jump;
+  if (m.rule === "circle" || (raw && n > 1) || !(r > 0 && r < 1) || (restrict && forb.every((x) => x === 1))) return null;
+  let hx0 = Infinity, hx1 = -Infinity, hy0 = Infinity, hy1 = -Infinity;
+  for (let j = 0; j < V; j++) {
+    const x = verts[2 * j], y = verts[2 * j + 1];
+    hx0 = Math.min(hx0, x); hx1 = Math.max(hx1, x); hy0 = Math.min(hy0, y); hy1 = Math.max(hy1, y);
+  }
+  const vs = Math.min(w, h);
+  const S = restrict ? V * n : 1;          // chain states: last vertex used and how many times in a row
+  const budget = Math.min(200000, Math.floor(2e6 / S));
+  const size = Math.max(hx1 - hx0, hy1 - hy0);
+  // breadth first from the outermost move (the last pick) inward, until each copy is an eighth
+  // of the screen or there would be too many lists
+  let ox = new Float64Array(1), oy = new Float64Array(1);
+  const parents = [], picks = [];
+  let rm = 1, L = 0;
+  while (rm * size > vs / 8 && L < 64) {
+    const nx = [], ny = [], par = [], pk = [];
+    const rn = rm * r, t = rm * (1 - r);
+    for (let i = 0; i < ox.length && nx.length <= budget; i++) {
+      for (let j = 0; j < V; j++) {
+        const cx = ox[i] + t * verts[2 * j], cy = oy[i] + t * verts[2 * j + 1];
+        if (rn * hx1 + cx < 0 || rn * hx0 + cx > w || rn * hy1 + cy < 0 || rn * hy0 + cy > h) continue;
+        nx.push(cx); ny.push(cy); par.push(i); pk.push(j);
+      }
+    }
+    if (nx.length > budget) break;
+    if (!nx.length) return { empty: true };
+    ox = Float64Array.from(nx); oy = Float64Array.from(ny);
+    parents.push(par); picks.push(pk);
+    rm = rn; L++;
+  }
+  if (L === 0) return null;
+  const nL = ox.length;
+  // addr[w * L + t] is pick t of list w in the order the picks are made
+  const addr = new Uint8Array(nL * L);
+  for (let w = 0; w < nL; w++) {
+    let i = w;
+    for (let lev = L - 1; lev >= 0; lev--) { addr[w * L + (L - 1 - lev)] = picks[lev][i]; i = parents[lev][i]; }
+  }
+  let aprob = null, aalias = null;
+  if (restrict) {
+    let nForb = 0;
+    for (let d = 0; d < V; d++) nForb += forb[d];
+    const pSame = 1 / (V - nForb), pFree = 1 / V;
+    // When blocked picks count (history of 1), a blocked pick still becomes the last pick, so
+    // the walk can hop through blocked vertices before it moves. Q[u * V + j] is the chance
+    // that the next move is toward j when the last pick was u.
+    let Q = null;
+    if (raw) {
+      const T = (u, j) => (forb[(j - u + V) % V] ? 1 / V : 0);
+      Q = new Float64Array(V * V);
+      let R = new Float64Array(V * V);
+      for (let u = 0; u < V; u++) for (let j = 0; j < V; j++) R[u * V + j] = T(u, j) ? 0 : 1 / V;
+      for (let it = 0; it < 5000; it++) {
+        let big = 0;
+        for (let i = 0; i < V * V; i++) { Q[i] += R[i]; big = Math.max(big, R[i]); }
+        if (big < 1e-17) break;
+        const R2 = new Float64Array(V * V);
+        for (let u = 0; u < V; u++) for (let v = 0; v < V; v++) {
+          const tv = T(u, v);
+          if (tv) for (let j = 0; j < V; j++) R2[u * V + j] += tv * R[v * V + j];
+        }
+        R = R2;
+      }
+    }
+    // the chance of each list from each state
+    const P = new Float64Array(S * nL), Z = new Float64Array(S);
+    for (let u = 0; u < V; u++) {
+      for (let run = 1; run <= n; run++) {
+        const s = u * n + run - 1;
+        let tot = 0;
+        for (let w = 0; w < nL; w++) {
+          let uu = u, rr = run, p = 1;
+          for (let t = 0; t < L; t++) {
+            const j = addr[w * L + t];
+            if (Q) { p *= Q[uu * V + j]; uu = j; if (!p) break; continue; }
+            if (rr >= n) {
+              let off = j - uu;
+              if (off < 0) off += V;
+              if (forb[off]) { p = 0; break; }
+              p *= pSame;
+            } else p *= pFree;
+            if (j === uu) { if (rr < n) rr++; } else { uu = j; rr = 1; }
+          }
+          P[s * nL + w] = p;
+          tot += p;
+        }
+        Z[s] = tot;
+      }
+    }
+    let zmax = 0;
+    for (let s = 0; s < S; s++) zmax = Math.max(zmax, Z[s]);
+    if (zmax === 0) return { empty: true };
+    // One alias table per state picks a list in constant time. Its extra last outcome (index
+    // nL) means "plot nothing": states less likely to reach the screen are thinned that way,
+    // so every state counts fairly.
+    const K = nL + 1;
+    aprob = new Float32Array(S * K);
+    aalias = new Int32Array(S * K);
+    const q = new Float64Array(K), small = new Int32Array(K), large = new Int32Array(K);
+    for (let s = 0; s < S; s++) {
+      for (let w = 0; w < nL; w++) q[w] = P[s * nL + w] / zmax * K;
+      q[nL] = (1 - Z[s] / zmax) * K;
+      let ns = 0, nl = 0;
+      for (let i = 0; i < K; i++) { if (q[i] < 1) small[ns++] = i; else large[nl++] = i; }
+      const o = s * K;
+      while (ns && nl) {
+        const a = small[--ns], b = large[--nl];
+        aprob[o + a] = q[a]; aalias[o + a] = b;
+        q[b] += q[a] - 1;
+        if (q[b] < 1) small[ns++] = b; else large[nl++] = b;
+      }
+      while (nl) { const b = large[--nl]; aprob[o + b] = 1; aalias[o + b] = b; }
+      while (ns) { const a = small[--ns]; aprob[o + a] = 1; aalias[o + a] = a; }
+    }
+  }
+  return { L, rL: rm, n: nL, ox, oy, aprob, aalias };
+}
+
+// Zooms a fractal laid out in a G x G square so it covers a w x h canvas: a quick low-res pass
+// finds where its points fall, and the middle of that range, trim cut from each side on each
+// axis, is stretched over the canvas. The rules don't change under scaling or moving, so only
+// the vertices, the circle's center and its radius move.
+// Then it zooms in m.zoom times toward a point of the fractal that is on screen, keeping that
+// point where it is, so the view stays inside the full one; past 1.5 times it uses the lists
+// above. A quick pass checks the view has enough of the fractal in it; if not it tries another
+// point, and after three tries zooms out by half. "Enough" is measured against the unzoomed
+// view, so sparse fractals can zoom too. Returns the moved job and inView, the share of points
+// that land on screen.
+function cover(m, w, h) {
+  const G = m.G, grid = new Uint32Array(G * G);
+  const pass = game({ ...m, seed: m.seed ^ 0x5bd1e995 });
+  pass(200000, grid, G, G);
+  const cols = new Float64Array(G), rows = new Float64Array(G);
+  let total = 0;
+  for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+    const k = grid[y * G + x];
+    cols[x] += k; rows[y] += k; total += k;
+  }
+  const at = (sums, p) => {
+    let acc = 0;
+    for (let i = 0; i < G; i++) { acc += sums[i]; if (acc >= p * total) return i; }
+    return G - 1;
+  };
+  const x0 = at(cols, m.trim), x1 = at(cols, 1 - m.trim) + 1;
+  const y0 = at(rows, m.trim), y1 = at(rows, 1 - m.trim) + 1;
+  const scale = Math.max(w / (x1 - x0), h / (y1 - y0));
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const tx = (x) => (x - mx) * scale + w / 2, ty = (y) => (y - my) * scale + h / 2;
+  // the job zoomed Z times about screen point (qx, qy)
+  const view = (Z, qx, qy) => {
+    const sx = (x) => (tx(x) - qx) * Z + qx, sy = (y) => (ty(y) - qy) * Z + qy;
+    const job = { ...m, verts: m.verts.map((v, i) => (i % 2 ? sy(v) : sx(v))), cx: sx(m.cx), cy: sy(m.cy), r: m.r * scale * Z, lists: null };
+    if (Z > 1.5) job.lists = buildLists(job, w, h);
+    return job;
+  };
+  // the check draws into 24 px cells: the same job with every length divided by 24
+  const C = 24, cw = Math.ceil(w / C), ch = Math.ceil(h / C), cells = new Uint32Array(cw * ch), N = 250000;
+  const check = (job) => {
+    const l = job.lists, div = (v) => v / C;
+    cells.fill(0);
+    game({ ...job, verts: job.verts.map(div), cx: job.cx / C, cy: job.cy / C, r: job.r / C,
+      lists: l && { ...l, ox: l.ox.map(div), oy: l.oy.map(div) } })(N, cells, cw, ch);
+    let hit = 0, lit = 0;
+    for (let i = 0; i < cells.length; i++) { hit += cells[i]; if (cells[i]) lit++; }
+    return { inView: hit / N, lit: lit / cells.length };
+  };
+  const whole = view(1, 0, 0), all = check(whole), need = Math.min(0.3, all.lit * 0.8);
+  let Z = m.zoom || 1;
+  for (let t = 0; t < 12 && Z > 1.05; t++) {
+    if (t && t % 3 === 0) Z /= 2;
+    if (Z <= 1.05) break;
+    let qx = -1, qy = -1;
+    for (let k = 0; k < 200 && qx < 0; k++) {
+      pass(40, grid, 0, 0);
+      const [x, y] = pass.at(), sx = tx(x), sy = ty(y);
+      if (sx >= 0 && sx < w && sy >= 0 && sy < h) { qx = sx; qy = sy; }
+    }
+    if (qx < 0) break;
+    const job = view(Z, qx, qy);
+    if (job.lists && job.lists.empty) continue;
+    const c = check(job);
+    if (c.inView >= 0.04 && c.lit >= need) return { ...job, inView: c.inView, zoomed: Z };
+  }
+  return { ...whole, inView: all.inView, zoomed: 1 };
+}
+
+function live(m) {
+  const cv = m.canvas, w = cv.width, h = cv.height;
+  const ctx = cv.getContext("2d");
+  const count = new Uint32Array(w * h);
+  const img = ctx.createImageData(w, h);
+  for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
+  const job = cover(m, w, h), run = game(job);
+  // m.points is how many should land on screen; some land off it, so run more, up to 40
+  // million, and start the build-up at the same pace on screen
+  const share = Math.max(job.inView, 0.01);
+  const total = Math.min(4e7, Math.max(m.points, Math.round(m.points / share)));
+  const next = self.requestAnimationFrame ? (fn) => self.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+  const top = Math.max(2000, Math.round(total / 150));
+  let done = 0, batch = m.still ? total : Math.min(top, Math.round(300 / share));
+  const frame = () => {
+    const k = Math.min(batch, total - done);
+    const max = run(k, count, w, h);
+    done += k;
+    batch = Math.min(top, Math.ceil(batch * 1.08));
+    if (max) { shade(count, max, img.data, true); ctx.putImageData(img, 0, 0); }
+    if (done < total) next(frame);
+  };
+  frame();
+}
