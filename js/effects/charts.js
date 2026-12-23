@@ -49,9 +49,10 @@ function showCharts() {
   // one graph swings over the whole page: any style but points, a different one each time
   const swing = ["line", "lineWithPoints", "step"][Math.floor(Math.random() * 3)];
   styles.forEach((style, k) => {
-    // all four in the same blue at full strength: dimmer graphs read as other shades, and
-    // where they crossed, dots looked brighter than others
+    // the same blue a little darker for each graph after the first, solid rather than see-
+    // through, so dots don't brighten where graphs cross, and a graph's line and dots match
     const g = svgEl("g", {}, svg);
+    g.style.setProperty("--c", `rgb(${[51, 140, 237].map((c) => Math.round(c * [1, 0.88, 0.78, 0.7][k])).join(",")})`);
     // the swinging graph uses the whole page; the other three share it in bands
     const jumpy = style === swing;
     const band = styles.filter((st) => st !== swing).indexOf(style);
