@@ -45,11 +45,13 @@ function showCharts() {
 
   const DRAW = 1.2;
   const styles = ["line", "lineWithPoints", "points", "step"].sort(() => Math.random() - 0.5);
+  // one graph swings over the whole page: any style but points, a different one each time
+  const swing = ["line", "lineWithPoints", "step"][Math.floor(Math.random() * 3)];
   styles.forEach((style, k) => {
     const g = svgEl("g", { opacity: [1, 0.75, 0.55, 0.42][k] }, svg);
-    // the line graph swings over the whole page; the other three share it in bands
-    const jumpy = style === "line";
-    const band = styles.filter((st) => st !== "line").indexOf(style);
+    // the swinging graph uses the whole page; the other three share it in bands
+    const jumpy = style === swing;
+    const band = styles.filter((st) => st !== swing).indexOf(style);
     const mid = jumpy ? vh / 2 : vh * (0.16 + 0.34 * band);
     const span = jumpy ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
     const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));
