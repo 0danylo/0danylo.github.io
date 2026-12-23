@@ -211,6 +211,45 @@ function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points) {
   return gain >= 0.04 ? { gain, points } : { gain: 0.04, points: Math.max(200000, Math.round(points * gain / 0.04)) };
 }
 
+// A random orientation, as rows of a 3 x 3 matrix: from a random unit quaternion, so every
+// orientation is as likely.
+function randomTurn() {
+  const u = Math.random(), a = Math.sqrt(1 - u), b = Math.sqrt(u), t1 = 2 * Math.PI * Math.random(), t2 = 2 * Math.PI * Math.random();
+  const w = a * Math.sin(t1), x = a * Math.cos(t1), y = b * Math.sin(t2), z = b * Math.cos(t2);
+  return [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+    [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+    [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+  ];
+}
+
+// The solid's points turned by Q, then moved so it spins about its own middle: halfway between
+// its top and bottom corners, and the middle of the smallest circle round it seen from above.
+// For a tetrahedron that is not where its corners average out, which left a corner poking off
+// the screen while the other side had room.
+function placed(v, Q) {
+  const t = v.map((p) => Q.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]));
+  const ys = t.map((p) => p[1]), my = (Math.max(...ys) + Math.min(...ys)) / 2;
+  let cx = 0, cz = 0;   // the smallest circle's middle, closing in on the farthest corner
+  for (let i = 1; i <= 400; i++) {
+    let far = t[0], best = -1;
+    for (const p of t) { const d = (p[0] - cx) ** 2 + (p[2] - cz) ** 2; if (d > best) { best = d; far = p; } }
+    cx += (far[0] - cx) / (i + 1); cz += (far[2] - cz) / (i + 1);
+  }
+  return { pts: t.map(([x, y, z]) => [x - cx, y - my, z - cz]), shift: [cx, my, cz] };
+}
+
+// Angles for the 3D explorer's camera (turn about the vertical axis, then tilt, then roll about
+// the line of sight) that see the shape as rotation M does. M = Rz(roll) Rx(pitch) Ry(yaw).
+function anglesOf(M) {
+  const pitch = Math.asin(Math.max(-1, Math.min(1, M[2][1]))), yaw = Math.atan2(-M[2][0], M[2][2]);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const N = [[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]];
+  // Rz = M N^T; its first column is (cos roll, sin roll, 0)
+  const c0 = M[0][0] * N[0][0] + M[0][1] * N[0][1] + M[0][2] * N[0][2], s0 = M[1][0] * N[0][0] + M[1][1] * N[0][1] + M[1][2] * N[0][2];
+  return { yaw, pitch, roll: Math.atan2(s0, c0) };
+}
+
 function showSolid(button) {
   stopSolid(true);
   const vw = innerWidth, vh = innerHeight;
@@ -233,9 +272,11 @@ function showSolid(button) {
   const u = (n) => gl.getUniformLocation(prog, n);
 
   const set = hub.effects.solids.settings || randomSettings(), sh = shapeOf(set);
-  const R = Math.max(...sh.v.flat().map(Math.abs));
-  const verts = Float64Array.from(sh.v.flat().map((x) => x / R));
-  const rad = Math.max(...sh.v.map((q) => Math.hypot(...q))) / R;
+  // tipped to a random orientation, so it doesn't always stand the same way up
+  const Q = randomTurn(), { pts } = placed(sh.v, Q);
+  const R = Math.max(...pts.flat().map(Math.abs));
+  const verts = Float64Array.from(pts.flat().map((x) => x / R));
+  const rad = Math.max(...pts.map((q) => Math.hypot(...q))) / R;
   const pitch = rand(0.25, 0.55), cam = camera(vw, vh, rad, pitch);
   let yaw = Math.random() * 2 * Math.PI, last = 0, count = 0, drawn = -1;
   const turn = Math.random() < 0.5 ? -0.12 : 0.12;
@@ -262,8 +303,13 @@ function showSolid(button) {
   // While it shows, the button opens the 3D explorer on these settings, seen from this angle.
   const link = () => {
     if (!hub.settingLinks || !button || solid !== it) return;
+    // the view: tilt by pitch, the spin so far, then the random orientation
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const V = [[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]];
+    const M = V.map((r) => [0, 1, 2].map((c) => r[0] * Q[0][c] + r[1] * Q[1][c] + r[2] * Q[2][c]));
+    const a = anglesOf(M);
     const q = new URLSearchParams({ shape: set.shape, mid: +set.mid, faces: +set.faces, center: +set.center, rule: set.rule,
-      jump: +set.jump.toFixed(4), yaw: +(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).toFixed(3), pitch: +pitch.toFixed(3) });
+      jump: +set.jump.toFixed(4), yaw: +a.yaw.toFixed(3), pitch: +a.pitch.toFixed(3), roll: +a.roll.toFixed(3) });
     button.href = EXPLORER + "?" + q;
   };
 
@@ -298,6 +344,7 @@ function showSolid(button) {
   cv.classList.add("on");
 }
 
-// shapeOf, growth, dimension, randomSettings, settings (to force one) and last are for tests
-hub.effects.solids = { show: showSolid, hide: () => stopSolid(), shapeOf, growth, dimension, randomSettings, PRESETS, settings: null };
+// shapeOf, growth, dimension, randomSettings, randomTurn, placed, anglesOf, settings (to force one)
+// and last are for tests
+hub.effects.solids = { show: showSolid, hide: () => stopSolid(), shapeOf, growth, dimension, randomSettings, randomTurn, placed, anglesOf, PRESETS, settings: null };
 })();
