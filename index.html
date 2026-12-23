@@ -29,7 +29,7 @@ body {
 #field { transition: opacity 0.5s; }
 body[data-show] #field { opacity: 0; }
 
-/* What a button shows while hovered: fractals or album covers, scattered. */
+/* What a button shows while hovered: a fractal, album covers or charts. */
 #burst { position: fixed; inset: 0; pointer-events: none; }
 #burst .tiles { position: absolute; inset: 0; }
 #burst .fade {
@@ -44,6 +44,7 @@ body[data-show] #field { opacity: 0; }
   transition: opacity 0.35s ease-out var(--d, 0s), visibility 0s;
 }
 #burst img { display: block; object-fit: cover; background: #0b0b0d; }
+#burst canvas.whole { left: 0; top: 0; width: 100%; height: 100%; }
 
 /* Charted: made-up graphs draw themselves across the screen, left to right. */
 #burst svg.charts { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
@@ -91,7 +92,7 @@ nav a {
   transition: border-color 0.2s, background-color 0.2s;
 }
 nav a:hover { border-color: rgba(255, 255, 255, 0.6); background: rgba(20, 20, 24, 0.8); }
-body[data-show="covers"] nav a, body[data-show="charts"] nav a { background: rgba(8, 8, 10, 0.88); }
+body[data-show="covers"] nav a, body[data-show="charts"] nav a, body[data-show="fractals"] nav a { background: rgba(8, 8, 10, 0.88); }
 nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 nav b { font-size: 22px; font-weight: 600; line-height: 1.2; }
 nav span { font-size: 15px; color: #b4b4b8; }
@@ -136,68 +137,107 @@ function seedRng(seed) {
   return [next(), next(), next(), next()];
 }
 
-self.onmessage = (e) => {
-  const m = e.data;
-  const W = m.W, verts = m.verts, V = verts.length / 2;
-  const count = new Uint32Array(W * W);
+// Plays the chaos game. run(want, count, w, h) adds want points into count, a w x h grid,
+// and returns the highest count so far.
+function game(m) {
+  const verts = m.verts, V = verts.length / 2;
   const rule = m.rule === "circle" ? 1 : m.rule === "restrict" ? 2 : 0;
   const forb = new Uint8Array(V);
   for (const d of m.blocked) forb[d] = 1;
   const n = Math.max(1, m.nsame | 0);
   const hist = new Int32Array(n), raw = !!m.raw;
-  const cx = W / 2, cy = W / 2, r2 = m.r * m.r, f = 1 / m.jump;
+  const cx = m.cx, cy = m.cy, r2 = m.r * m.r, f = 1 / m.jump;
   let [a, b, c, d] = seedRng(m.seed);
-  let px = verts[0], py = verts[1], burn = 64, drawn = 0, tries = 0;
-  const want = m.points, maxTries = want * 64 + 4096;
+  let px = verts[0], py = verts[1], burn = 64, max = 0;
 
-  while (drawn < want && tries < maxTries) {
-    tries++;
-    const ab = (a + b) | 0;
-    d = (d + 1) | 0;
-    const t0 = (ab + d) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = (c << 21) | (c >>> 11);
-    c = (c + t0) | 0;
-    const j = ((t0 >>> 0) * V / 4294967296) | 0;
+  return function run(want, count, w, h) {
+    let drawn = 0, tries = 0;
+    const maxTries = want * 64 + 4096;
+    while (drawn < want && tries < maxTries) {
+      tries++;
+      const ab = (a + b) | 0;
+      d = (d + 1) | 0;
+      const t0 = (ab + d) | 0;
+      a = b ^ (b >>> 9);
+      b = (c + (c << 3)) | 0;
+      c = (c << 21) | (c >>> 11);
+      c = (c + t0) | 0;
+      const j = ((t0 >>> 0) * V / 4294967296) | 0;
 
-    if (rule === 2) {
-      let same = true;
-      for (let k = 1; k < n; k++) if (hist[k] !== hist[0]) { same = false; break; }
-      let off = j - hist[n - 1];
-      if (off < 0) off += V;
-      const blocked = same && forb[off] === 1;
-      if (raw || !blocked) {
-        for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1];
-        hist[n - 1] = j;
+      if (rule === 2) {
+        let same = true;
+        for (let k = 1; k < n; k++) if (hist[k] !== hist[0]) { same = false; break; }
+        let off = j - hist[n - 1];
+        if (off < 0) off += V;
+        const blocked = same && forb[off] === 1;
+        if (raw || !blocked) {
+          for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1];
+          hist[n - 1] = j;
+        }
+        if (blocked) continue;
       }
-      if (blocked) continue;
-    }
 
-    const nx = px + (verts[2 * j] - px) * f;
-    const ny = py + (verts[2 * j + 1] - py) * f;
-    if (rule === 1) {
-      const dx = nx - cx, dy = ny - cy;
-      if (dx * dx + dy * dy < r2) continue;
+      const nx = px + (verts[2 * j] - px) * f;
+      const ny = py + (verts[2 * j + 1] - py) * f;
+      if (rule === 1) {
+        const dx = nx - cx, dy = ny - cy;
+        if (dx * dx + dy * dy < r2) continue;
+      }
+      px = nx; py = ny;
+      if (burn > 0) { burn--; continue; }
+      if (px >= 0 && py >= 0) {
+        const x = px | 0, y = py | 0;
+        if (x < w && y < h) {
+          const k = ++count[y * w + x];
+          if (k > max) max = k;
+        }
+      }
+      drawn++;
     }
-    px = nx; py = ny;
-    if (burn > 0) { burn--; continue; }
-    const x = px | 0, y = py | 0;
-    if (x >= 0 && x < W && y >= 0 && y < W) count[y * W + x]++;
-    drawn++;
-  }
+    return max;
+  };
+}
 
-  // White points on a clear background; brightness on a log scale goes into alpha.
-  let max = 0;
-  for (let i = 0; i < count.length; i++) if (count[i] > max) max = count[i];
-  const out = new Uint8ClampedArray(W * W * 4);
+// White points on a clear background; brightness on a log scale goes into alpha.
+function shade(count, max, data) {
+  const lut = new Uint8ClampedArray(max + 1);
   const lm = Math.log1p(max) || 1;
-  for (let i = 0, o = 0; i < count.length; i++, o += 4) {
-    const k = count[i];
-    if (k === 0) continue;
-    out[o] = out[o + 1] = out[o + 2] = 255;
-    out[o + 3] = 255 * Math.log1p(k) / lm;
-  }
+  for (let k = 1; k <= max; k++) lut[k] = 255 * Math.log1p(k) / lm;
+  for (let i = 0, o = 3; i < count.length; i++, o += 4) data[o] = lut[count[i]];
+}
+
+// Live mode: draws into an OffscreenCanvas a few points at a time, then faster and faster,
+// so the fractal can be seen building up.
+function live(m) {
+  const cv = m.canvas, w = cv.width, h = cv.height;
+  const ctx = cv.getContext("2d");
+  const count = new Uint32Array(w * h);
+  const img = ctx.createImageData(w, h);
+  for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
+  const run = game(m);
+  const next = self.requestAnimationFrame ? (fn) => self.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+  const top = Math.max(2000, Math.round(m.points / 150));
+  let done = 0, batch = m.still ? m.points : 300;
+  const frame = () => {
+    const k = Math.min(batch, m.points - done);
+    const max = run(k, count, w, h);
+    done += k;
+    batch = Math.min(top, Math.ceil(batch * 1.08));
+    if (max) { shade(count, max, img.data); ctx.putImageData(img, 0, 0); }
+    if (done < m.points) next(frame);
+  };
+  frame();
+}
+
+self.onmessage = (e) => {
+  const m = e.data;
+  if (m.canvas) { live(m); return; }
+  const W = m.W;
+  const count = new Uint32Array(W * W);
+  const max = game({ ...m, cx: W / 2, cy: W / 2 })(m.points, count, W, W);
+  const out = new Uint8ClampedArray(W * W * 4);
+  for (let o = 0; o < out.length; o += 4) out[o] = out[o + 1] = out[o + 2] = 255;
+  if (max) shade(count, max, out);
   postMessage({ id: m.id, W, rgba: out.buffer }, [out.buffer]);
 };
 </script>
@@ -265,7 +305,8 @@ self.onmessage = (e) => {
     return { v, size };
   }
 
-  const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker-src").textContent], { type: "text/javascript" })));
+  const workerUrl = URL.createObjectURL(new Blob([document.getElementById("worker-src").textContent], { type: "text/javascript" }));
+  const worker = new Worker(workerUrl);
   const pending = new Map();
   let nextId = 1;
   worker.onmessage = (e) => {
@@ -378,46 +419,57 @@ self.onmessage = (e) => {
   // ---------- hover bursts ----------
   const burst = document.getElementById("burst");
   const canHover = matchMedia("(hover: hover)").matches;
-  const BURST_MAX = 18;
-  const fractals = [];
+  // Chaos game: one random fractal over the whole background, dim, drawn live in its own worker
+  // so it can be seen building up. A new one each hover.
+  let whole = null;
 
-  // Fractals are rendered ahead of time so they appear the moment the button is hovered.
-  if (canHover) {
-    setTimeout(async () => {
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      const W = Math.round(280 * dpr);
-      const picks = PRESETS.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, BURST_MAX);
-      for (const index of picks) {
-        const { rgba } = await draw(index, W);
-        const cv = document.createElement("canvas");
-        cv.className = "fade";
-        cv.width = cv.height = W;
-        cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
-        burst.appendChild(cv);
-        fractals.push(cv);
-      }
-    }, 800);
+  function stopFractal(now) {
+    if (!whole) return;
+    const { w, cv } = whole;
+    whole = null;
+    const end = () => { if (w) w.terminate(); cv.remove(); };
+    if (now) end(); else setTimeout(end, 450);
   }
 
-  function showFractals() {
-    const base = Math.sqrt(innerWidth * innerHeight);
-    const lo = Math.max(100, base * 0.13), hi = Math.max(lo + 40, Math.min(280, base * 0.25));
-    const r = links.getBoundingClientRect();
-    const free = Math.max(0, innerWidth * innerHeight - (r.width + 40) * (r.height + 40));
-    const n = Math.min(fractals.length, Math.round(free / ((lo + hi) / 2) ** 2 * 0.55));
-    const placed = [];
-    [...fractals].sort(() => Math.random() - 0.5).slice(0, n).forEach((el, i) => {
-      const s = Math.round(rand(lo, hi));
-      const spot = place(s, placed);
-      placed.push(spot);
-      Object.assign(el.style, {
-        left: spot.x + "px", top: spot.y + "px", width: s + "px", height: s + "px",
-        transform: `rotate(${rand(-18, 18).toFixed(1)}deg)`,
+  function showFractal() {
+    stopFractal(true);
+    const vw = innerWidth, vh = innerHeight;
+    const cv = document.createElement("canvas");
+    cv.className = "fade whole";
+    cv.width = vw;
+    cv.height = vh;
+    cv.style.setProperty("--o", "0.42");
+    burst.appendChild(cv);
+
+    const index = Math.floor(Math.random() * PRESETS.length);
+    const s = presetState(PRESETS[index]);
+    const S = Math.max(vw, vh);           // the fractal's square covers the screen; the overflow is cut off
+    const ox = (vw - S) / 2, oy = (vh - S) / 2;
+    const { v, size } = vertices(s, S);
+    const V = v.length;
+    const job = {
+      verts: Float64Array.from(v.flatMap(([x, y]) => [x + ox, y + oy])), cx: S / 2 + ox, cy: S / 2 + oy,
+      points: Math.min(4000000, Math.round(S * S * 2.2)), jump: s.jump, rule: s.rule, r: s.radius * size,
+      blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
+      seed: Math.floor(Math.random() * 2 ** 31), still,
+    };
+    let w = null;
+    if (cv.transferControlToOffscreen) {
+      const off = cv.transferControlToOffscreen();
+      w = new Worker(workerUrl);
+      w.postMessage({ ...job, canvas: off }, [off]);
+    } else {
+      // no OffscreenCanvas: draw it in one go instead
+      draw(index, Math.min(S, 1400)).then(({ W, rgba }) => {
+        const tmp = document.createElement("canvas");
+        tmp.width = tmp.height = W;
+        tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
+        cv.getContext("2d").drawImage(tmp, ox, oy, S, S);
       });
-      el.style.setProperty("--o", rand(0.6, 0.95).toFixed(2));
-      el.style.setProperty("--d", (i * 0.035).toFixed(3) + "s");
-      el.classList.add("on");
-    });
+    }
+    whole = { w, cv };
+    cv.getBoundingClientRect();
+    cv.classList.add("on");
   }
 
   // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
@@ -627,13 +679,14 @@ self.onmessage = (e) => {
     hide();
     const kind = a.dataset.show;
     document.body.dataset.show = kind;
-    if (kind === "fractals") showFractals();
+    if (kind === "fractals") showFractal();
     else if (kind === "charts") showCharts();
     else showCovers(a);
   }
 
   function hide() {
     delete document.body.dataset.show;
+    stopFractal();
     for (const el of burst.querySelectorAll(".on")) el.classList.remove("on");
     // after the fade, swap in a fresh sample of covers for next time
     if (tiles && tiles.shown) {
