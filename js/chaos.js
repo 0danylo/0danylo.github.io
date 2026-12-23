@@ -82,16 +82,17 @@ function randomSettings() {
   // buttons, so it gets a small share
   const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
   // 3 to 12 sides, as the explorer offers. 3 to 6 are four times as likely as each of 7 to 12,
-  // so more than 6 comes up about a quarter of the time. The center shape to avoid is picked
-  // on its own below, with no lean against its many-sided shapes.
+  // so more than 6 comes up about a quarter of the time.
   const sides = pick([3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12]);
   const s = { rule, sides, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
   if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
   // 9 to 12 corners blur into a flat ring at the jumps that suit fewer, so they jump less
   const many = sides > 8;
   if (rule === "polygon") s.jump = many ? R(1.3, 1.9) : R(1.4, 2.5);
-  // the center to avoid: a circle or, as in the explorer, a triangle, square, pentagon, hexagon or octagon
-  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 3, 4, 5, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
+  // the center to avoid: a circle or, as in the explorer, a triangle, square, pentagon, hexagon
+  // or octagon. A circle about 30% of the time; of the polygons, the same lean as the sides: 3
+  // to 6 four times as likely as the octagon.
+  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
   if (rule === "restrict") {
     s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
     s.nsame = pick([1, 1, 1, 2, 2, 3]);
