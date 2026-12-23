@@ -29,7 +29,7 @@ function stopFractal(now) {
   if (!whole) return;
   const { w, cv, button } = whole;
   whole = null;
-  if (button) button.href = EXPLORER;
+  if (button) hub.setLink(button, EXPLORER);
   const end = () => { if (w) w.terminate(); cv.remove(); };
   if (now) end(); else setTimeout(end, 450);
 }
@@ -73,7 +73,7 @@ function showFractal(button) {
     // opens the explorer on that
     w.onmessage = (e) => {
       const k = e.data.picked;
-      if (hub.settingLinks && button && whole && whole.w === w && sets[k]) button.href = linkFor(sets[k], candidates[k].seed, turn, G, e.data.look);
+      if (hub.settingLinks && button && whole && whole.w === w && sets[k]) hub.setLink(button, linkFor(sets[k], candidates[k].seed, turn, G, e.data.look));
     };
     w.postMessage({ ...job, canvas: off }, [off]);
   } else {
@@ -91,7 +91,7 @@ function showFractal(button) {
     });
   }
   whole = { w, cv, button };
-  if (hub.settingLinks && button && !w) button.href = linkFor(sets[sets.length - 1], candidates[candidates.length - 1].seed, turn, G, null);
+  if (hub.settingLinks && button && !w) hub.setLink(button, linkFor(sets[sets.length - 1], candidates[candidates.length - 1].seed, turn, G, null));
   cv.getBoundingClientRect();
   cv.classList.add("on");
 }
