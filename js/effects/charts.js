@@ -97,8 +97,8 @@ function showCharts() {
   for (let y = oy; y <= vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
   for (let x = ox; x <= vw; x += gap) svgEl("line", { class: "grid", x1: x + 0.5, x2: x + 0.5, y1: 0, y2: vh }, svg);
 
-  // each graph draws itself in 1.9 s, starting 0.2 s after the one before
-  const DRAW = 1.9;
+  // each graph draws itself in 1.5 s, starting 0.2 s after the one before
+  const DRAW = 1.5;
   // Four graphs, each with any style and any shape, picked on its own, so two can match. One
   // graph, picked at random, spans the whole page; the other three share it in bands.
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
