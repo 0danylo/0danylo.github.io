@@ -12,4 +12,10 @@ window.hub = {
   // While a Chaos game hover shows, its button links to the explorer with that fractal's
   // settings and view, so a click opens the same fractal there
   settingLinks: true,
+  // Points a button at url. On mouse devices the buttons keep their address in data-href, not
+  // href, so the browser shows no link in the bottom corner while one is hovered (see hover.js).
+  setLink(a, url) {
+    a.dataset.href = url;
+    if (a.hasAttribute("href")) a.href = url;
+  },
 };
