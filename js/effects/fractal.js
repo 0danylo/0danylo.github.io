@@ -17,7 +17,7 @@ const EXPLORER = "https://0danylo.github.io/chaos-game/";
 function linkFor(s, seed, turn, G, look) {
   const q = new URLSearchParams({
     // the explorer takes the radius as a % of the shape's size
-    rule: s.rule, sides: s.sides, mid: +s.mid, center: +s.center, jump: +s.jump.toFixed(4), radius: +(s.radius * 100).toFixed(2), hole: s.hole,
+    rule: s.rule, sides: s.sides, mid: +s.mid, center: +s.center, jump: +s.jump.toFixed(4), radius: +(s.radius * 100).toFixed(2), hole: s.hole, holeangle: s.holeAngle,
     blocked: s.blocked.join(","), nsame: s.nsame, raw: +s.raw, seed,
     turn: +(turn * 180 / Math.PI).toFixed(2),
   });
@@ -56,7 +56,7 @@ function showFractal(button) {
     const V = v.length;
     return {
       G, trim: 0.08, zoom: Math.pow(100, Math.random()), verts: Float64Array.from(v.flatMap(spin)), cx: G / 2, cy: G / 2,
-      jump: s.jump, rule: s.rule, r: s.radius * size * k, hole: s.hole, turn,
+      jump: s.jump, rule: s.rule, r: s.radius * size * k, hole: s.hole, holeAngle: s.holeAngle, turn,
       blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
       seed: Math.floor(Math.random() * 2 ** 31),
     };
