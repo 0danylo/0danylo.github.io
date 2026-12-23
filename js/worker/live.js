@@ -145,7 +145,7 @@ function buildLists(m, w, h) {
 // point, and after three tries zooms out by half. "Enough" is measured against the unzoomed
 // view, so sparse fractals can zoom too. Returns the moved job and inView, the share of points
 // that land on screen.
-function cover(m, w, h) {
+function cover(m, w, h, quick) {
   const G = m.G, grid = new Uint32Array(G * G);
   const pass = game({ ...m, seed: m.seed ^ 0x5bd1e995 });
   pass(200000, grid, G, G);
@@ -181,9 +181,16 @@ function cover(m, w, h) {
       lists: l && { ...l, ox: l.ox.map(div), oy: l.oy.map(div) } })(N, cells, cw, ch);
     let hit = 0, lit = 0;
     for (let i = 0; i < cells.length; i++) { hit += cells[i]; if (cells[i]) lit++; }
-    return { inView: hit / N, lit: lit / cells.length };
+    // ex: how uneven the cells are beyond chance (a cell that averages m points varies by about
+    // sqrt(m) by chance alone), so flat static scores near 0; empty: the share of nearly blank cells
+    const mean = hit / cells.length;
+    let v2 = 0, empty = 0;
+    for (let i = 0; i < cells.length; i++) { v2 += (cells[i] - mean) ** 2; if (cells[i] < mean * 0.05) empty++; }
+    const ex = mean ? Math.sqrt(Math.max(0, v2 / cells.length - mean)) / mean : 0;
+    return { inView: hit / N, lit: lit / cells.length, ex, empty: empty / cells.length };
   };
   const whole = view(1, 0, 0), all = check(whole), need = Math.min(0.3, all.lit * 0.8);
+  if (quick) return { ex: all.ex, empty: all.empty };   // just the unzoomed look, for choose()
   let Z = m.zoom || 1;
   for (let t = 0; t < 12 && Z > 1.05; t++) {
     if (t && t % 3 === 0) Z /= 2;
@@ -198,9 +205,28 @@ function cover(m, w, h) {
     const job = view(Z, qx, qy);
     if (job.lists && job.lists.empty) continue;
     const c = check(job);
-    if (c.inView >= 0.04 && c.lit >= need) return { ...job, inView: c.inView, zoomed: Z };
+    if (c.inView >= 0.04 && c.lit >= need && c.ex >= LOOKS.ex && c.empty <= LOOKS.empty) return { ...job, inView: c.inView, zoomed: Z, ex: c.ex, empty: c.empty };
   }
-  return { ...whole, inView: all.inView, zoomed: 1 };
+  return { ...whole, inView: all.inView, zoomed: 1, ex: all.ex, empty: all.empty };
+}
+
+// What is worth showing, found by rendering a few hundred random settings and looking at them:
+// flat static scores under about 0.5 on ex, and screens over 85% empty look bare. Zooms that turn
+// to static or go bare are passed over above too.
+const LOOKS = { ex: 0.55, empty: 0.85 };
+const looksGood = (j) => j.ex >= LOOKS.ex && j.empty <= LOOKS.empty;
+
+// The page sends random settings first and a saved fractal last: the first that looks good is
+// drawn, or the saved one if none does. Each gets a quick unzoomed look before the slower zoom.
+function choose(m, w, h) {
+  const list = m.candidates || [m];
+  for (let i = 0; i < list.length - 1; i++) {
+    const c = { ...m, ...list[i] };
+    if (!looksGood(cover(c, w, h, true))) continue;
+    const job = cover(c, w, h);
+    if (looksGood(job)) return { ...job, picked: i };
+  }
+  return { ...cover({ ...m, ...list[list.length - 1] }, w, h), picked: list.length - 1 };
 }
 
 function live(m) {
@@ -209,7 +235,7 @@ function live(m) {
   const count = new Uint32Array(w * h);
   const img = ctx.createImageData(w, h);
   for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
-  const job = cover(m, w, h), run = game(job);
+  const job = choose(m, w, h), run = game(job);
   // m.points is how many should land on screen; some land off it, so run more, up to 40
   // million, and start the build-up at the same pace on screen
   const share = Math.max(job.inView, 0.01);
