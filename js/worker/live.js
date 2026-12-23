@@ -168,7 +168,10 @@ function cover(m, w, h, quick) {
   // the job zoomed Z times about screen point (qx, qy)
   const view = (Z, qx, qy) => {
     const sx = (x) => (tx(x) - qx) * Z + qx, sy = (y) => (ty(y) - qy) * Z + qy;
-    const job = { ...m, verts: m.verts.map((v, i) => (i % 2 ? sy(v) : sx(v))), cx: sx(m.cx), cy: sy(m.cy), r: m.r * scale * Z, lists: null };
+    // look: the middle of the screen and its shorter side, in the turned layout's units, for
+    // the link to the explorer
+    const look = { cx: mx + (w / 2 - qx) * (1 - Z) / (scale * Z), cy: my + (h / 2 - qy) * (1 - Z) / (scale * Z), side: Math.min(w, h) / (scale * Z) };
+    const job = { ...m, verts: m.verts.map((v, i) => (i % 2 ? sy(v) : sx(v))), cx: sx(m.cx), cy: sy(m.cy), r: m.r * scale * Z, lists: null, look };
     if (Z > 1.5) job.lists = buildLists(job, w, h);
     return job;
   };
@@ -229,6 +232,16 @@ function choose(m, w, h) {
   return { ...cover({ ...m, ...list[list.length - 1] }, w, h), picked: list.length - 1 };
 }
 
+// The fading fractals: the first of the page's random settings that looks good, or the saved
+// fractal it sends last, drawn whole into a square. Each is checked as the hover checks them,
+// on a 720 px square.
+function pickStill(m) {
+  const list = m.candidates;
+  let k = list.length - 1;
+  for (let i = 0; i < list.length - 1; i++) if (looksGood(cover(list[i].check, 720, 720, true))) { k = i; break; }
+  still({ ...list[k].draw, id: m.id, W: m.W, points: m.points });
+}
+
 // Where the brightest 1% of the lit cells starts. Counted between whole numbers too, so it
 // changes smoothly as points land.
 function top1(cells, max) {
@@ -243,9 +256,10 @@ function top1(cells, max) {
 }
 
 // The picture's full-white level is set on 8 x 8 px blocks: where the brightest 1% of lit
-// blocks starts, per pixel. Set on single pixels, a few very bright spots decide it, and thin
-// or sparse fractals come out dim.
-const B = 8;
+// blocks starts, per pixel, times SOFT. Set on single pixels, a few very bright spots decide it,
+// and thin or sparse fractals come out dim. SOFT = 1.75 gives the typical picture the brightness
+// the single-pixel level gave (measured over 30 random hovers).
+const B = 8, SOFT = 1.75;
 function blockSums(count, w, h, out, cw) {
   out.fill(0);
   for (let y = 0; y < h; y++) {
@@ -271,6 +285,7 @@ function live(m) {
   const img = ctx.createImageData(w, h);
   for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
   const job = choose(m, w, h), run = game(job);
+  postMessage({ picked: job.picked, look: job.look });
   // m.points is how many should land on screen; some land off it, so run more, up to 40
   // million, and start the build-up at the same pace on screen
   const share = Math.max(job.inView, 0.01);
@@ -298,7 +313,7 @@ function live(m) {
       const frac = done / total, q = top1(cells, blockSums(count, w, h, cells, cw));
       if (m.still) level = q / (B * B);
       else if (q >= 30) level *= Math.exp(Math.max(-0.02, Math.min(0.02, Math.log(q / (B * B) / frac / level) * 0.15)));
-      shadeAt(count, max, img.data, Math.max(1e-6, level * frac));
+      shadeAt(count, max, img.data, Math.max(1e-6, level * frac * SOFT));
       ctx.putImageData(img, 0, 0);
     }
     if (done < total) next(frame);
