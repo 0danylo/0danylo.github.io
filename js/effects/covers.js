@@ -1,0 +1,139 @@
+// Spotify tools button: album covers tiling the screen.
+(() => {
+"use strict";
+const { burst, rand } = hub;
+// Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
+// data/covers.js lists [image id, count, date]: the count is how many times the album shows up across
+// top tracks, saved albums, playlists and recent plays; the date is the newest playlist add, album
+// save or play (none for albums only in top tracks). Each id is a Spotify image at 64, 300 or 640 px.
+const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
+let covers = null;
+let tiles = null;   // the next cover layout, built and loading before it is needed
+
+function loadCoverList() {
+  if (covers || loadCoverList.started) return;
+  loadCoverList.started = true;
+  const el = document.createElement("script");
+  el.src = "data/covers.js";
+  el.onload = () => {
+    covers = withLean(window.COVERS || []);
+    buildTiles();
+    // reached by Tab before the list arrived: show it now if that button still has focus
+    if (hub.current && hub.current.dataset.show === "covers") showCovers(hub.current);
+  };
+  document.head.appendChild(el);
+}
+
+function layout(vw, vh) {
+  const c = Math.round(Math.min(110, Math.max(56, Math.sqrt(vw * vh) / 14)));
+  const cols = Math.ceil(vw / c), rows = Math.ceil(vh / c);
+  const ox = Math.floor((vw - cols * c) / 2), oy = Math.floor((vh - rows * c) / 2);
+  const used = new Uint8Array(cols * rows);
+  const out = [];
+  const free = (x, y, k) => {
+    for (let j = y; j < y + k; j++) for (let i = x; i < x + k; i++) if (used[j * cols + i]) return false;
+    return true;
+  };
+  const put = (x, y, k) => {
+    for (let j = y; j < y + k; j++) for (let i = x; i < x + k; i++) used[j * cols + i] = 1;
+    out.push({ x: ox + x * c, y: oy + y * c, s: k * c });
+  };
+  const cells = cols * rows;
+  for (const [k, per] of [[4, 110], [3, 40], [2, 12]]) {
+    if (k > cols || k > rows) continue;
+    let want = Math.round((cells / per) * rand(0.7, 1.3));
+    for (let t = 0; want > 0 && t < 400; t++) {
+      const x = Math.floor(Math.random() * (cols - k + 1)), y = Math.floor(Math.random() * (rows - k + 1));
+      if (free(x, y, k)) { put(x, y, k); want--; }
+    }
+  }
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!used[y * cols + x]) put(x, y, 1);
+  return out;
+}
+
+// How much each cover leans toward the big tiles: frequency and recency count the same, and
+// together they lean about as much as frequency alone did. Covers with no date count as average.
+function withLean(list) {
+  const now = Date.now();
+  const freq = list.map((c) => Math.log(c[1] || 1));
+  const rec = list.map((c) => (c[2] ? -Math.log1p(Math.max(0, now - Date.parse(c[2])) / 864e5 / 30) : null));
+  const stats = (a) => {
+    const v = a.filter((x) => x !== null);
+    const m = v.reduce((t, x) => t + x, 0) / (v.length || 1);
+    return [m, Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length || 1)) || 1];
+  };
+  const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
+  return list.map((c, i) => ({
+    id: c[0],
+    lean: (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2,
+  }));
+}
+
+// Every cover has the same chance, and none repeats on one screen.
+function sample(list, n) {
+  const a = list.slice();
+  n = Math.min(n, a.length);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(Math.random() * (a.length - i));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+}
+
+function buildTiles() {
+  if (!covers || !covers.length) return;
+  const vw = innerWidth, vh = innerHeight;
+  // biggest tiles first; the covers that show up most often lean toward them
+  const spots = layout(vw, vh).sort((a, b) => b.s - a.s);
+  const gumbel = () => -Math.log(-Math.log(Math.random() || 1e-9));
+  const ids = sample(covers, spots.length)
+    .map(({ id, lean }) => ({ id, key: lean + 0.8 * gumbel() }))
+    .sort((a, b) => b.key - a.key)
+    .map((c) => c.id);
+  const box = document.createElement("div");
+  box.className = "tiles";
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  spots.forEach((t, i) => {
+    const img = new Image();
+    img.className = "fade";
+    img.alt = "";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.src = coverUrl(ids[i % ids.length], t.s * dpr);
+    Object.assign(img.style, { left: t.x + "px", top: t.y + "px", width: t.s + "px", height: t.s + "px" });
+    box.appendChild(img);
+  });
+  burst.appendChild(box);
+  tiles = { box, vw, vh };
+}
+
+function showCovers(from) {
+  if (!covers) { loadCoverList(); return; }
+  if (!tiles || tiles.vw !== innerWidth || tiles.vh !== innerHeight) {
+    if (tiles) tiles.box.remove();
+    buildTiles();
+  }
+  if (!tiles) return;
+  tiles.shown = true;
+  // fade in as a ripple from the hovered button
+  const r = from.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const far = Math.hypot(innerWidth, innerHeight);
+  for (const img of tiles.box.children) {
+    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy);
+    img.style.setProperty("--d", (d / far * 0.5).toFixed(3) + "s");
+    img.classList.add("on");
+  }
+}
+
+// after the fade, swap in a fresh sample of covers for next time
+function hideCovers() {
+  if (tiles && tiles.shown) {
+    const old = tiles;
+    tiles = null;
+    setTimeout(() => { old.box.remove(); if (!tiles) buildTiles(); }, 450);
+  }
+}
+
+hub.effects.covers = { show: showCovers, hide: hideCovers, preload: loadCoverList };
+})();
