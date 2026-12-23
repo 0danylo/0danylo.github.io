@@ -28,12 +28,14 @@ const PRESETS = [
 
 // Turns a preset into rule settings. Blocked steps are signed: -1 is the vertex before the last one.
 function presetState([fn, ...a]) {
-  const s = { rule: "polygon", sides: 4, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
+  // hole: the center shape to avoid, as in the explorer: -1 none, 0 a circle, 3 to 12 a polygon
+  // with that many sides, turned holeAngle degrees clockwise
+  const s = { rule: "polygon", sides: 4, mid: false, center: false, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
   switch (fn) {
     case "nflake": Object.assign(s, { sides: a[0], jump: a[1] }); break;
     case "carpet": Object.assign(s, { mid: true, jump: a[0] }); break;
     case "vicsek": Object.assign(s, { center: true, jump: a[0] }); break;
-    case "avoiding_center_circle": Object.assign(s, { rule: "circle", radius: a[0] / 950, jump: a[1] }); break;
+    case "avoiding_center_circle": Object.assign(s, { hole: 0, radius: a[0] / 950, jump: a[1] }); break;
     case "no_neighbors_n_away_cw": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [-a[1]], jump: a[2] }); break;
     case "no_repeats_if_last_n_same": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [0], nsame: a[1], jump: a[2] }); break;
     case "no_neighbors_if_last_n_same": Object.assign(s, { rule: "restrict", sides: a[0], blocked: [1, -1], nsame: a[1], jump: a[2] }); break;
@@ -78,20 +80,23 @@ worker.onmessage = (e) => {
 const R = (lo, hi) => lo + Math.random() * (hi - lo);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 function randomSettings() {
-  // Avoid circle passes the looks-good check most often, and its big hole sits behind the
-  // buttons, so it gets a small share
-  const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
+  const rule = pick(["polygon", "restrict", "restrict"]);
   // 3 to 12 sides, as the explorer offers. 3 to 6 are four times as likely as each of 7 to 12,
   // so more than 6 comes up about a quarter of the time.
   const sides = pick([3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12]);
-  const s = { rule, sides, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
-  if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
+  const s = { rule, sides, mid: Math.random() < 0.2, center: Math.random() < 0.2, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
+  // A center shape to avoid, with either rule, one time in five: a circle about 30% of the
+  // time, else a polygon of 3 to 12 sides, evenly. Half the polygons stand like the outer
+  // shape; the others turn by any angle.
+  const hole = Math.random() < 0.2;
+  if (hole) {
+    s.hole = pick([0, 0, 0, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    s.radius = R(0.05, 0.3);
+    if (s.hole && Math.random() < 0.5) s.holeAngle = Math.round(R(-180, 180));
+  }
   // 9 to 12 corners blur into a flat ring at the jumps that suit fewer, so they jump less
   const many = sides > 8;
-  if (rule === "polygon") s.jump = many ? R(1.3, 1.9) : R(1.4, 2.5);
-  // the center to avoid: a circle or, as in the explorer, a triangle, square, pentagon, hexagon
-  // or octagon, the polygons evenly
-  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 3, 4, 5, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
+  if (rule === "polygon") s.jump = hole ? (many ? R(1.5, 2.2) : R(1.7, 2.9)) : many ? R(1.3, 1.9) : R(1.4, 2.5);
   if (rule === "restrict") {
     s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
     s.nsame = pick([1, 1, 1, 2, 2, 3]);
@@ -106,7 +111,7 @@ function jobOf(s, W) {
   const { v, size } = vertices(s, W);
   const V = v.length;
   return {
-    verts: Float64Array.from(v.flat()), jump: s.jump, rule: s.rule, r: s.radius * size, hole: s.hole,
+    verts: Float64Array.from(v.flat()), jump: s.jump, rule: s.rule, r: s.radius * size, hole: s.hole, holeAngle: s.holeAngle,
     blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
     seed: Math.floor(Math.random() * 2 ** 31),
   };

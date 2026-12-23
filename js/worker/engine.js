@@ -17,10 +17,10 @@ function seedRng(seed) {
 // and returns the highest count so far.
 // The center shape to avoid, as the explorer has it: a circle (hole 0), or a regular polygon
 // with `hole` sides with its corners on that circle, a square on an edge and the others on a
-// corner pointing up, turned clockwise by `turn` radians with the layout. Returns its sides'
-// outward unit normals and their distance from the middle, or null for a circle.
+// corner pointing up, turned clockwise by `turn` radians. Returns its sides' outward unit
+// normals and their distance from the middle, or null for a circle or none (hole -1).
 function holeEdges(hole, r, turn) {
-  if (!hole) return null;
+  if (hole < 3) return null;
   const a0 = (hole === 4 ? -Math.PI / 4 : -Math.PI / 2) + Math.PI / hole + turn, out = new Float64Array(hole * 2);
   for (let k = 0; k < hole; k++) { const a = a0 + 2 * Math.PI * k / hole; out[2 * k] = Math.cos(a); out[2 * k + 1] = Math.sin(a); }
   return { n: out, d: r * Math.cos(Math.PI / hole) };
@@ -28,13 +28,14 @@ function holeEdges(hole, r, turn) {
 
 function game(m) {
   const verts = m.verts, V = verts.length / 2;
-  const rule = m.rule === "circle" ? 1 : m.rule === "restrict" ? 2 : 0;
+  // either rule can avoid a center shape (hole 0 a circle, 3 to 12 a polygon, -1 none)
+  const rule = m.rule === "restrict" ? 2 : 0, avoid = m.hole >= 0 && m.r > 0;
   const forb = new Uint8Array(V);
   for (const d of m.blocked) forb[d] = 1;
   const n = Math.max(1, m.nsame | 0);
   const hist = new Int32Array(n), raw = !!m.raw;
   const cx = m.cx, cy = m.cy, r2 = m.r * m.r, f = 1 / m.jump;
-  const edges = holeEdges(m.hole, m.r, m.turn || 0), en = edges && edges.n, ed = edges && edges.d, ek = en ? en.length : 0;
+  const edges = holeEdges(m.hole, m.r, (m.turn || 0) + ((m.holeAngle || 0) * Math.PI) / 180), en = edges && edges.n, ed = edges && edges.d, ek = en ? en.length : 0;
   let [a, b, c, d] = seedRng(m.seed);
   // sfc32
   const next = () => {
@@ -57,30 +58,34 @@ function game(m) {
       tries++;
       const j = (next() * V / 4294967296) | 0;
 
+      // as in the explorer: a pick becomes the last pick once it is used, or straight away
+      // (blocked or in the hole too) if blocked picks count
       if (rule === 2) {
         let same = true;
         for (let k = 1; k < n; k++) if (hist[k] !== hist[0]) { same = false; break; }
         let off = j - hist[n - 1];
         if (off < 0) off += V;
-        const blocked = same && forb[off] === 1;
-        if (raw || !blocked) {
-          for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1];
-          hist[n - 1] = j;
+        if (same && forb[off] === 1) {
+          if (raw) { for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1]; hist[n - 1] = j; }
+          continue;
         }
-        if (blocked) continue;
-        if (j === u) { if (len < n) len++; } else { u = j; len = 1; }
       }
 
       const nx = px + (verts[2 * j] - px) * f;
       const ny = py + (verts[2 * j + 1] - py) * f;
-      if (rule === 1) {
+      if (avoid) {
         const dx = nx - cx, dy = ny - cy;
-        if (dx * dx + dy * dy < r2) {
-          if (!en) continue;
-          let inside = true;
-          for (let k = 0; k < ek; k += 2) if (dx * en[k] + dy * en[k + 1] >= ed) { inside = false; break; }
-          if (inside) continue;
+        let inside = dx * dx + dy * dy < r2;
+        if (inside && en) for (let k = 0; k < ek; k += 2) if (dx * en[k] + dy * en[k + 1] >= ed) { inside = false; break; }
+        if (inside) {
+          if (rule === 2 && raw) { for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1]; hist[n - 1] = j; }
+          continue;
         }
+      }
+      if (rule === 2) {
+        for (let k = 0; k < n - 1; k++) hist[k] = hist[k + 1];
+        hist[n - 1] = j;
+        if (j === u) { if (len < n) len++; } else { u = j; len = 1; }
       }
       px = nx; py = ny;
       if (burn > 0) { burn--; continue; }

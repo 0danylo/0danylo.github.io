@@ -99,21 +99,19 @@ function showCharts() {
 
   // each graph draws itself in 1.5 s, starting 0.2 s after the one before
   const DRAW = 1.5;
-  // Four graphs, each with any style and any shape, picked on its own, so two can match. One
-  // graph, picked at random, spans the whole page; the other three share it in bands.
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  const graphs = Array.from({ length: 4 }, () => ({
-    shape: pick([...Object.keys(SHAPES), "jumps"]),
-    style: pick(["line", "lineWithPoints", "points", "step"]),
-  }));
-  const whole = Math.floor(Math.random() * 4);
+  // Four graphs, one in each style, with four different shapes, in a random order, so any
+  // style can have any shape and any place. The first spans the whole page; the other three
+  // share it in bands.
+  const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+  const shapes = shuffle([...Object.keys(SHAPES), "jumps"]);
+  const graphs = shuffle(["line", "lineWithPoints", "points", "step"]).map((style, k) => ({ style, shape: shapes[k] }));
   const blues = [BLUES[0], ...BLUES.slice(1).sort(() => Math.random() - 0.5)].slice(0, 4).sort(() => Math.random() - 0.5);
   graphs.forEach(({ style, shape }, k) => {
     // a different blue for each graph, solid rather than see-through, so dots don't brighten
     // where graphs cross, and a graph's line and dots match
     const g = svgEl("g", {}, svg);
     g.style.setProperty("--c", blues[k]);
-    const all = k === whole, band = k - (k > whole);
+    const all = k === 0, band = k - 1;
     const mid = all ? vh / 2 : vh * (0.16 + 0.34 * band);
     const span = all ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
     const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));

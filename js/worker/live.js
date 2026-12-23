@@ -8,7 +8,7 @@
 // is the point now and w is the list of those L picks. This keeps the lists whose copy of the
 // whole shape touches the w x h screen; each step then plots one of them, chosen with the chance
 // the rule gives it from the current state, so nearly every point lands on screen. Taken from
-// the Chaos game explorer. Returns null where it doesn't apply (Avoid circle, blocked picks
+// the Chaos game explorer. Returns null where it doesn't apply (a center shape to avoid, blocked picks
 // counted with a history longer than 1) and { empty: true } when nothing can land on screen.
 function buildLists(m, w, h) {
   const verts = m.verts, V = verts.length / 2, n = Math.max(1, m.nsame | 0);
@@ -16,7 +16,7 @@ function buildLists(m, w, h) {
   for (const d of m.blocked) forb[d] = 1;
   const restrict = m.rule === "restrict", raw = restrict && !!m.raw;
   const r = 1 - 1 / m.jump;
-  if (m.rule === "circle" || (raw && n > 1) || !(r > 0 && r < 1) || (restrict && forb.every((x) => x === 1))) return null;
+  if ((m.hole >= 0 && m.r > 0) || (raw && n > 1) || !(r > 0 && r < 1) || (restrict && forb.every((x) => x === 1))) return null;
   let hx0 = Infinity, hx1 = -Infinity, hy0 = Infinity, hy1 = -Infinity;
   for (let j = 0; j < V; j++) {
     const x = verts[2 * j], y = verts[2 * j + 1];
