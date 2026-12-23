@@ -47,7 +47,7 @@ body[data-show] #field { opacity: 0; }
 
 /* Charted: made-up graphs draw themselves across the screen, left to right. */
 #burst svg.charts { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
-#burst .charts .grid { stroke: rgba(255, 255, 255, 0.045); stroke-width: 1; shape-rendering: crispEdges; }
+#burst .charts .grid { stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; shape-rendering: crispEdges; }
 #burst .charts path {
   fill: none;
   stroke: #338ced;
@@ -551,17 +551,15 @@ self.onmessage = (e) => {
     return e;
   }
 
-  // A random walk scaled to 0..1. "hold" keeps the value for some steps (for steps); "jumpy"
-  // pulls back toward a slow trend each step, so it swings up and down hard, with the odd spike.
+  // A random walk scaled to 0..1. "hold" keeps the value for some steps (for steps). "jumpy"
+  // jumps to a new spot each step, often near the top or bottom, so it swings across the whole range.
   function walk(n, hold, jumpy) {
-    const v = [0];
+    const v = [Math.random()];
     const drift = rand(-0.6, 0.6);
-    let base = 0;
     for (let i = 1; i < n; i++) {
       if (jumpy) {
-        base += drift * 0.04;
-        const kick = rand(-1, 1) * (Math.random() < 0.12 ? 3 : 1.4);
-        v.push(base + (v[i - 1] - base) * 0.3 + kick);
+        const r = Math.random() < 0.35 ? (Math.random() < 0.5 ? rand(0, 0.12) : rand(0.88, 1)) : Math.random();
+        v.push(v[i - 1] * 0.25 + r * 0.75);
       } else {
         v.push(hold && Math.random() < 0.35 ? v[i - 1] : v[i - 1] + drift + rand(-1, 1));
       }
@@ -576,17 +574,22 @@ self.onmessage = (e) => {
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("class", "fade charts");
     svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+    // square grid, centered on the screen
     const gap = Math.max(56, Math.round(vh / 11));
-    for (let y = gap; y < vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
+    const ox = Math.round((vw % gap) / 2), oy = Math.round((vh % gap) / 2);
+    for (let y = oy; y <= vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
+    for (let x = ox; x <= vw; x += gap) svgEl("line", { class: "grid", x1: x + 0.5, x2: x + 0.5, y1: 0, y2: vh }, svg);
 
     const DRAW = 1.2;
     const styles = ["line", "lineWithPoints", "points", "step"].sort(() => Math.random() - 0.5);
     styles.forEach((style, k) => {
       const g = svgEl("g", { opacity: [1, 0.75, 0.55, 0.42][k] }, svg);
-      const mid = vh * (0.14 + (0.72 * k) / (styles.length - 1));
+      // the line graph swings over the whole page; the other three share it in bands
       const jumpy = style === "line";
-      const span = Math.min(vh * (jumpy ? rand(0.32, 0.42) : rand(0.2, 0.32)), 2 * (mid - 16), 2 * (vh - 16 - mid));
-      const n = Math.max(6, Math.round(vw / { line: 16, lineWithPoints: 44, points: 30, step: 70 }[style]));
+      const band = styles.filter((st) => st !== "line").indexOf(style);
+      const mid = jumpy ? vh / 2 : vh * (0.16 + 0.34 * band);
+      const span = jumpy ? vh - 32 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
+      const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));
       const vals = walk(n, style === "step", jumpy);
       const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
       pts.sort((a, b) => a[0] - b[0]);
