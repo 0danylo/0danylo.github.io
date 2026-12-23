@@ -1,3 +1,21 @@
-/* Spotify tools: album covers tiling the screen. */
+/* Spotify tools: album covers tiling the screen, a little dimmed, fading in slowly as a ripple
+   from the button, with darker edges. */
 #burst .tiles { position: absolute; inset: 0; }
-#burst img { display: block; object-fit: cover; background: #0b0b0d; }
+#burst .tiles img { display: block; object-fit: cover; background: #0b0b0d; --o: 0.82; }
+#burst .tiles .fade { transition: opacity 0.8s ease-out, visibility 0s linear 0.8s; }
+#burst .tiles .fade.on { transition: opacity 0.8s ease-out var(--d, 0s), visibility 0s; }
+
+/* the vignette, shown only while the covers are */
+#burst .tiles::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.5) 100%);
+  opacity: 0;
+  transition: opacity 0.8s ease-out;
+}
+body[data-show="covers"] #burst .tiles::after { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  #burst .tiles::after { transition: none; }
+}
