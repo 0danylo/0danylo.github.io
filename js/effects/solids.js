@@ -223,19 +223,15 @@ function randomTurn() {
   ];
 }
 
-// The solid's points turned by Q, then moved so it spins about its own middle: halfway between
-// its top and bottom corners, and the middle of the smallest circle round it seen from above.
-// For a tetrahedron that is not where its corners average out, which left a corner poking off
-// the screen while the other side had room.
+// The solid's points turned by Q, then moved up or down so its top and bottom corners sit the
+// same distance from the middle. It spins about the vertical line through where its corners
+// average out, so the fractal turns in place. (Spinning about the middle of the smallest circle
+// round it, seen from above, kept a tetrahedron's corners on screen but swung the whole thing
+// round by up to an eighth of the screen.)
 function placed(v, Q) {
   const t = v.map((p) => Q.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]));
   const ys = t.map((p) => p[1]), my = (Math.max(...ys) + Math.min(...ys)) / 2;
-  let cx = 0, cz = 0;   // the smallest circle's middle, closing in on the farthest corner
-  for (let i = 1; i <= 400; i++) {
-    let far = t[0], best = -1;
-    for (const p of t) { const d = (p[0] - cx) ** 2 + (p[2] - cz) ** 2; if (d > best) { best = d; far = p; } }
-    cx += (far[0] - cx) / (i + 1); cz += (far[2] - cz) / (i + 1);
-  }
+  const cx = t.reduce((s, p) => s + p[0], 0) / t.length, cz = t.reduce((s, p) => s + p[2], 0) / t.length;
   return { pts: t.map(([x, y, z]) => [x - cx, y - my, z - cz]), shift: [cx, my, cz] };
 }
 
