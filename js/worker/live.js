@@ -1,5 +1,5 @@
 // Chaos game hover: the zoomed, turned fractal drawn live into an OffscreenCanvas.
-// Uses game() and shade() from engine.js.
+// Uses game() from engine.js.
 "use strict";
 // Live mode: draws into an OffscreenCanvas a few points at a time, then faster and faster,
 // so the fractal can be seen building up.
@@ -229,6 +229,41 @@ function choose(m, w, h) {
   return { ...cover({ ...m, ...list[list.length - 1] }, w, h), picked: list.length - 1 };
 }
 
+// Where the brightest 1% of the lit cells starts. Counted between whole numbers too, so it
+// changes smoothly as points land.
+function top1(cells, max) {
+  const hist = new Uint32Array(max + 1);
+  for (let i = 0; i < cells.length; i++) hist[cells[i]]++;
+  const want = (cells.length - hist[0]) * 0.01;
+  for (let k = max, acc = 0; k >= 1; k--) {
+    if (acc + hist[k] >= want) return Math.max(1, k - (want - acc) / hist[k]);
+    acc += hist[k];
+  }
+  return 1;
+}
+
+// The picture's full-white level is set on 8 x 8 px blocks: where the brightest 1% of lit
+// blocks starts, per pixel. Set on single pixels, a few very bright spots decide it, and thin
+// or sparse fractals come out dim.
+const B = 8;
+function blockSums(count, w, h, out, cw) {
+  out.fill(0);
+  for (let y = 0; y < h; y++) {
+    const row = (y >> 3) * cw, base = y * w;
+    for (let x = 0; x < w; x++) out[row + (x >> 3)] += count[base + x];
+  }
+  let max = 0;
+  for (let i = 0; i < out.length; i++) if (out[i] > max) max = out[i];
+  return max;
+}
+
+// Linear shading against a given full-white level.
+function shadeAt(count, max, data, level) {
+  const lut = new Uint8ClampedArray(max + 1);
+  for (let k = 1; k <= max; k++) lut[k] = 255 * Math.min(1, k / level);
+  for (let i = 0, o = 3; i < count.length; i++, o += 4) data[o] = lut[count[i]];
+}
+
 function live(m) {
   const cv = m.canvas, w = cv.width, h = cv.height;
   const ctx = cv.getContext("2d");
@@ -243,12 +278,29 @@ function live(m) {
   const next = self.requestAnimationFrame ? (fn) => self.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
   const top = Math.max(2000, Math.round(total / 150));
   let done = 0, batch = m.still ? total : Math.min(top, Math.round(300 / share));
+  // Measured on the points so far, the full-white level jumps while blocks hold few points, and
+  // each jump flashes the screen darker. So a quick pass first finds the finished picture's
+  // level: 1/64 of the points into 8 x 8 px cells, so a cell holds what a block will per pixel.
+  // Each frame uses that times the share drawn so far, so a pixel only brightens as points land
+  // on it. Once the blocks hold enough points to measure the level (30), it eases toward the
+  // measure by at most 2% a frame, so the finished picture is shaded on its own points.
+  const cw = Math.ceil(w / B), ch = Math.ceil(h / B), cells = new Uint32Array(cw * ch);
+  const l = job.lists, div = (v) => v / B;
+  const pmax = game({ ...job, seed: job.seed ^ 0x2545f491, verts: job.verts.map(div), cx: job.cx / B, cy: job.cy / B, r: job.r / B,
+    lists: l && { ...l, ox: l.ox.map(div), oy: l.oy.map(div) } })(Math.round(total / (B * B)), cells, cw, ch);
+  let level = pmax ? top1(cells, pmax) : 1;
   const frame = () => {
     const k = Math.min(batch, total - done);
     const max = run(k, count, w, h);
     done += k;
     batch = Math.min(top, Math.ceil(batch * 1.08));
-    if (max) { shade(count, max, img.data, true); ctx.putImageData(img, 0, 0); }
+    if (max) {
+      const frac = done / total, q = top1(cells, blockSums(count, w, h, cells, cw));
+      if (m.still) level = q / (B * B);
+      else if (q >= 30) level *= Math.exp(Math.max(-0.02, Math.min(0.02, Math.log(q / (B * B) / frac / level) * 0.15)));
+      shadeAt(count, max, img.data, Math.max(1e-6, level * frac));
+      ctx.putImageData(img, 0, 0);
+    }
     if (done < total) next(frame);
   };
   frame();
