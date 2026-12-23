@@ -43,12 +43,15 @@ function showCharts() {
   for (let y = oy; y <= vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
   for (let x = ox; x <= vw; x += gap) svgEl("line", { class: "grid", x1: x + 0.5, x2: x + 0.5, y1: 0, y2: vh }, svg);
 
-  const DRAW = 1.2;
+  // each graph draws itself in 1.9 s, starting 0.2 s after the one before
+  const DRAW = 1.9;
   const styles = ["line", "lineWithPoints", "points", "step"].sort(() => Math.random() - 0.5);
   // one graph swings over the whole page: any style but points, a different one each time
   const swing = ["line", "lineWithPoints", "step"][Math.floor(Math.random() * 3)];
   styles.forEach((style, k) => {
-    const g = svgEl("g", { opacity: [1, 0.75, 0.55, 0.42][k] }, svg);
+    // all four in the same blue at full strength: dimmer graphs read as other shades, and
+    // where they crossed, dots looked brighter than others
+    const g = svgEl("g", {}, svg);
     // the swinging graph uses the whole page; the other three share it in bands
     const jumpy = style === swing;
     const band = styles.filter((st) => st !== swing).indexOf(style);
@@ -58,7 +61,7 @@ function showCharts() {
     const vals = walk(n, style === "step", jumpy);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
-    const delay = k * 0.12;
+    const delay = k * 0.2;
     // where along the line each point sits, so dots appear as the line reaches them
     const along = [0];
     for (let i = 1; i < pts.length; i++) {
