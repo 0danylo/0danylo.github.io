@@ -99,14 +99,13 @@ function showCharts() {
 
   // each graph draws itself in 1.9 s, starting 0.2 s after the one before
   const DRAW = 1.9;
-  // Four graphs, each with any style and any shape, picked on its own, so two can match. A
-  // graph that jumps is never only points, which would scatter dots at random. One graph,
-  // picked at random, spans the whole page; the other three share it in bands.
+  // Four graphs, each with any style and any shape, picked on its own, so two can match. One
+  // graph, picked at random, spans the whole page; the other three share it in bands.
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  const graphs = Array.from({ length: 4 }, () => {
-    const shape = pick([...Object.keys(SHAPES), "jumps"]);
-    return { shape, style: pick(shape === "jumps" ? ["line", "lineWithPoints", "step"] : ["line", "lineWithPoints", "points", "step"]) };
-  });
+  const graphs = Array.from({ length: 4 }, () => ({
+    shape: pick([...Object.keys(SHAPES), "jumps"]),
+    style: pick(["line", "lineWithPoints", "points", "step"]),
+  }));
   const whole = Math.floor(Math.random() * 4);
   const blues = [BLUES[0], ...BLUES.slice(1).sort(() => Math.random() - 0.5)].slice(0, 4).sort(() => Math.random() - 0.5);
   graphs.forEach(({ style, shape }, k) => {
