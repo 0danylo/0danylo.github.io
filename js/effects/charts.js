@@ -14,16 +14,54 @@ function svgEl(name, attrs, parent) {
   return e;
 }
 
-// A random walk scaled to 0..1. "hold" keeps the value for some steps (for steps). "jumpy"
-// stays high, low or in between for a while, wavering a little, then jumps to another of the
-// three: each stay lasts about 5 to 14% of the steps.
-function walk(n, hold, jumpy) {
-  const v = [Math.random()];
-  const drift = rand(-0.6, 0.6);
-  const LEVELS = [[0, 0.18], [0.82, 1], [0.35, 0.65]];
-  let band = Math.floor(Math.random() * 2), level = rand(...LEVELS[band]), left = 0;
-  for (let i = 1; i < n; i++) {
-    if (jumpy) {
+// The made-up shapes a graph can follow, as y over t from 0 to 1. Each hover gives the three
+// banded graphs three different ones.
+const gauss = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
+const SHAPES = {
+  // a trend that turns once or twice
+  turns() {
+    const cuts = [0, ...Array.from({ length: 1 + Math.floor(Math.random() * 2) }, () => rand(0.2, 0.8)).sort(), 1];
+    let sign = Math.random() < 0.5 ? 1 : -1;
+    const slopes = cuts.slice(1).map(() => (sign = -sign) * rand(0.5, 1.5));
+    return (t) => {
+      let y = 0;
+      for (let i = 0; i < slopes.length; i++) y += slopes[i] * Math.max(0, Math.min(t, cuts[i + 1]) - cuts[i]);
+      return y;
+    };
+  },
+  // one to three slow waves, drifting a little
+  wave() {
+    const f = rand(1, 3), ph = rand(0, 2 * Math.PI), tilt = rand(-0.6, 0.6);
+    return (t) => Math.sin(2 * Math.PI * f * t + ph) + tilt * t;
+  },
+  // flat, then a climb or a fall, then flat again
+  shift() {
+    const at = rand(0.3, 0.7), k = rand(8, 25), dir = Math.random() < 0.5 ? 1 : -1;
+    return (t) => dir / (1 + Math.exp(-k * (t - at))) + rand(-0.04, 0.04);
+  },
+  // a steady line with one to three spikes or dips
+  spikes() {
+    const n = 1 + Math.floor(Math.random() * 3), tilt = rand(-0.3, 0.3);
+    const peaks = Array.from({ length: n }, () => [rand(0.1, 0.9), rand(0.02, 0.07), (Math.random() < 0.7 ? 1 : -1) * rand(0.6, 1.2)]);
+    return (t) => tilt * t + peaks.reduce((y, [at, w, h]) => y + h * gauss(t, at, w), 0);
+  },
+  // slow at first, then faster and faster, up or down
+  curve() {
+    const p = rand(2, 4), dir = Math.random() < 0.5 ? 1 : -1, flip = Math.random() < 0.5;
+    return (t) => dir * (flip ? 1 - t : t) ** p;
+  },
+};
+
+// n values from 0 to 1. "jumpy" stays high, low or in between for a while, wavering a little,
+// then jumps to another of the three: each stay lasts about 5 to 14% of the steps. Otherwise
+// the values follow `shape` with a random walk on top, of a random strength, and "hold"
+// repeats the last value now and then (for steps).
+function walk(n, hold, jumpy, shape) {
+  const v = [];
+  if (jumpy) {
+    const LEVELS = [[0, 0.18], [0.82, 1], [0.35, 0.65]];
+    let band = Math.floor(Math.random() * 2), level = 0, left = 0;
+    for (let i = 0; i < n; i++) {
       if (left <= 0) {
         // mostly between the top and bottom, sometimes to the middle
         band = band === 2 ? Math.floor(Math.random() * 2) : Math.random() < 0.75 ? 1 - band : 2;
@@ -31,14 +69,22 @@ function walk(n, hold, jumpy) {
         left = Math.max(2, Math.round(n * rand(0.05, 0.14)));
       }
       left--;
-      v.push(Math.min(1, Math.max(0, level + rand(-0.05, 0.05))));
-    } else {
-      v.push(hold && Math.random() < 0.35 ? v[i - 1] : v[i - 1] + drift + rand(-1, 1));
+      v.push(level + rand(-0.05, 0.05));
+    }
+  } else {
+    const f = SHAPES[shape](), noise = rand(0.02, 0.1);
+    let w = 0;
+    for (let i = 0; i < n; i++) {
+      w += rand(-1, 1) * noise;
+      v.push(hold && i && Math.random() < 0.35 ? v[i - 1] : f(i / (n - 1)) + w);
     }
   }
   const lo = Math.min(...v), hi = Math.max(...v);
   return v.map((x) => (hi === lo ? 0.5 : (x - lo) / (hi - lo)));
 }
+
+// Blues of different lightness and hue, Charted's own #338ced always among them
+const BLUES = ["#338ced", "#7cc0ff", "#2a5fc4", "#4cc3e6", "#8494ff", "#1f86c7"];
 
 function showCharts() {
   if (charts) charts.remove();
@@ -57,18 +103,20 @@ function showCharts() {
   const styles = ["line", "lineWithPoints", "points", "step"].sort(() => Math.random() - 0.5);
   // one graph swings over the whole page: any style but points, a different one each time
   const swing = ["line", "lineWithPoints", "step"][Math.floor(Math.random() * 3)];
+  const shapes = Object.keys(SHAPES).sort(() => Math.random() - 0.5);
+  const blues = [BLUES[0], ...BLUES.slice(1).sort(() => Math.random() - 0.5)].slice(0, 4).sort(() => Math.random() - 0.5);
   styles.forEach((style, k) => {
-    // the same blue a little darker for each graph after the first, solid rather than see-
-    // through, so dots don't brighten where graphs cross, and a graph's line and dots match
+    // a different blue for each graph, solid rather than see-through, so dots don't brighten
+    // where graphs cross, and a graph's line and dots match
     const g = svgEl("g", {}, svg);
-    g.style.setProperty("--c", `rgb(${[51, 140, 237].map((c) => Math.round(c * [1, 0.88, 0.78, 0.7][k])).join(",")})`);
+    g.style.setProperty("--c", blues[k]);
     // the swinging graph uses the whole page; the other three share it in bands
     const jumpy = style === swing;
     const band = styles.filter((st) => st !== swing).indexOf(style);
     const mid = jumpy ? vh / 2 : vh * (0.16 + 0.34 * band);
     const span = jumpy ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
     const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));
-    const vals = walk(n, style === "step", jumpy);
+    const vals = walk(n, style === "step", jumpy, shapes[band]);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
     const delay = k * 0.2;
