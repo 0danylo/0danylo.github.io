@@ -86,11 +86,12 @@ function randomSettings() {
   const sides = pick([3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12]);
   const s = { rule, sides, mid: Math.random() < 0.2, center: Math.random() < 0.2, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
   // A center shape to avoid, with either rule, one time in five: a circle about 30% of the
-  // time, else a polygon of 3 to 12 sides, evenly. Half the polygons stand like the outer
-  // shape; the others turn by any angle.
+  // time, else a polygon of 3, 4, 5, 6 or 8 sides, evenly (the explorer's random settings
+  // skip 7 and 9 to 12). Half the polygons stand like the outer shape; the others turn by any
+  // angle.
   const hole = Math.random() < 0.2;
   if (hole) {
-    s.hole = pick([0, 0, 0, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    s.hole = pick([0, 0, 3, 4, 5, 6, 8]);
     s.radius = R(0.05, 0.3);
     if (s.hole && Math.random() < 0.5) s.holeAngle = Math.round(R(-180, 180));
   }
