@@ -10,13 +10,14 @@ let whole = null;
 
 const TRIES = 12;
 
-const EXPLORER = "https://0danylo.github.io/chaos-game/optimized/web/";
+const EXPLORER = "https://0danylo.github.io/chaos-game/";
 
 // The explorer link for settings s turned by `turn` radians, and the view the worker picked
 // (look, in G x G layout units), if it says.
 function linkFor(s, seed, turn, G, look) {
   const q = new URLSearchParams({
-    rule: s.rule, sides: s.sides, mid: +s.mid, center: +s.center, jump: +s.jump.toFixed(4), radius: +s.radius.toFixed(4),
+    // the explorer takes the radius as a % of the shape's size
+    rule: s.rule, sides: s.sides, mid: +s.mid, center: +s.center, jump: +s.jump.toFixed(4), radius: +(s.radius * 100).toFixed(2), hole: s.hole,
     blocked: s.blocked.join(","), nsame: s.nsame, raw: +s.raw, seed,
     turn: +(turn * 180 / Math.PI).toFixed(2),
   });
@@ -55,7 +56,7 @@ function showFractal(button) {
     const V = v.length;
     return {
       G, trim: 0.08, zoom: Math.pow(100, Math.random()), verts: Float64Array.from(v.flatMap(spin)), cx: G / 2, cy: G / 2,
-      jump: s.jump, rule: s.rule, r: s.radius * size * k,
+      jump: s.jump, rule: s.rule, r: s.radius * size * k, hole: s.hole, turn,
       blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
       seed: Math.floor(Math.random() * 2 ** 31),
     };

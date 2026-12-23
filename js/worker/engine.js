@@ -15,6 +15,17 @@ function seedRng(seed) {
 
 // Plays the chaos game. run(want, count, w, h) adds want points into count, a w x h grid,
 // and returns the highest count so far.
+// The center shape to avoid, as the explorer has it: a circle (hole 0), or a regular polygon
+// with `hole` sides with its corners on that circle, a square on an edge and the others on a
+// corner pointing up, turned clockwise by `turn` radians with the layout. Returns its sides'
+// outward unit normals and their distance from the middle, or null for a circle.
+function holeEdges(hole, r, turn) {
+  if (!hole) return null;
+  const a0 = (hole === 4 ? -Math.PI / 4 : -Math.PI / 2) + Math.PI / hole + turn, out = new Float64Array(hole * 2);
+  for (let k = 0; k < hole; k++) { const a = a0 + 2 * Math.PI * k / hole; out[2 * k] = Math.cos(a); out[2 * k + 1] = Math.sin(a); }
+  return { n: out, d: r * Math.cos(Math.PI / hole) };
+}
+
 function game(m) {
   const verts = m.verts, V = verts.length / 2;
   const rule = m.rule === "circle" ? 1 : m.rule === "restrict" ? 2 : 0;
@@ -23,6 +34,7 @@ function game(m) {
   const n = Math.max(1, m.nsame | 0);
   const hist = new Int32Array(n), raw = !!m.raw;
   const cx = m.cx, cy = m.cy, r2 = m.r * m.r, f = 1 / m.jump;
+  const edges = holeEdges(m.hole, m.r, m.turn || 0), en = edges && edges.n, ed = edges && edges.d, ek = en ? en.length : 0;
   let [a, b, c, d] = seedRng(m.seed);
   // sfc32
   const next = () => {
@@ -63,7 +75,12 @@ function game(m) {
       const ny = py + (verts[2 * j + 1] - py) * f;
       if (rule === 1) {
         const dx = nx - cx, dy = ny - cy;
-        if (dx * dx + dy * dy < r2) continue;
+        if (dx * dx + dy * dy < r2) {
+          if (!en) continue;
+          let inside = true;
+          for (let k = 0; k < ek; k += 2) if (dx * en[k] + dy * en[k + 1] >= ed) { inside = false; break; }
+          if (inside) continue;
+        }
       }
       px = nx; py = ny;
       if (burn > 0) { burn--; continue; }
