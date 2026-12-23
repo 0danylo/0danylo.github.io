@@ -6,17 +6,24 @@ const { burst, links, canHover, effects } = hub;
 // Clicking a hovered button focuses it, which fires show() again; leave the effect running.
 function show(a) {
   if (hub.current === a && burst.querySelector(".on")) return;
-  hide();
+  clear();
+  hub.fractalField.stop();
   hub.current = a;
   document.body.dataset.show = a.dataset.show;
   effects[a.dataset.show].show(a);
 }
 
-function hide() {
+function clear() {
   hub.current = null;
   delete document.body.dataset.show;
   for (const el of burst.querySelectorAll(".on")) el.classList.remove("on");
   for (const e of Object.values(effects)) if (e.hide) e.hide();
+}
+
+// after a hover the background fractals start over, fading in one by one
+function hide() {
+  clear();
+  hub.fractalField.start();
 }
 
 // Start loading what the effects need once the pointer moves or a button gets focus.

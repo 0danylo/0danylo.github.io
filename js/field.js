@@ -1,20 +1,10 @@
-// The fractals fading in and out behind the buttons.
+// The fractals fading in and out behind the buttons: random settings each time, as on hover.
+// They stop while a button is hovered and start over, fading in one by one, after it.
 (() => {
 "use strict";
 const { field, links, still, rand } = hub;
-const { PRESETS, draw } = hub.chaos;
+const { drawRandom } = hub.chaos;
 const live = new Set();
-
-let deck = [];
-function nextIndex() {
-  const showing = new Set([...live].map((it) => it.index));
-  for (let tries = 0; tries < 60; tries++) {
-    if (!deck.length) deck = PRESETS.map((_, i) => i).sort(() => Math.random() - 0.5);
-    const i = deck.pop();
-    if (!showing.has(i)) return i;
-  }
-  return Math.floor(Math.random() * PRESETS.length);
-}
 
 const overlap = (a, b) =>
   Math.max(0, Math.min(a.x + a.s, b.x + b.w) - Math.max(a.x, b.x)) *
@@ -46,16 +36,23 @@ function sizes() {
   return { lo, hi, count };
 }
 
-async function spawn() {
-  while (document.hidden) await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true }));
+// Each run of fractals has its own number; a run's pending draws and timers end with it.
+let run = 0;
+const timers = new Set();
+const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
+
+async function spawn(r) {
+  while (document.hidden) await new Promise((res) => document.addEventListener("visibilitychange", res, { once: true }));
+  if (r !== run) return;
   const { lo, hi } = sizes();
   const s = Math.round(rand(lo, hi));
-  const it = { index: nextIndex(), s, ...place(s) };
+  const it = { s, ...place(s) };
   live.add(it);
 
   const dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(s * dpr);
-  const { rgba } = await draw(it.index, W);
+  const { rgba } = await drawRandom(W);
+  if (r !== run) { live.delete(it); return; }
 
   const cv = document.createElement("canvas");
   cv.width = cv.height = W;
@@ -71,15 +68,33 @@ async function spawn() {
   // fade in, hold, fade out, then make room for the next one
   cv.getBoundingClientRect();
   cv.classList.add("on");
-  setTimeout(() => {
+  later(() => {
     cv.classList.remove("on");
-    setTimeout(() => { cv.remove(); live.delete(it); spawn(); }, 2700);
+    later(() => { cv.remove(); live.delete(it); spawn(r); }, 2700);
   }, rand(6000, 11000));
 }
 
-const { count } = sizes();
-for (let i = 0; i < count; i++) {
-  if (still) spawn();
-  else setTimeout(spawn, i * 650 + rand(0, 400));
+// Ends the run. The fractals shown stay until the field has faded out (hover.js hides it
+// while a button is hovered), unless a new run starts first.
+function stop() {
+  run++;
+  for (const t of timers) clearTimeout(t);
+  timers.clear();
+  live.clear();
+  const old = [...field.children];
+  setTimeout(() => { for (const cv of old) cv.remove(); }, 600);
 }
+
+function start() {
+  stop();
+  field.replaceChildren();
+  const r = run, { count } = sizes();
+  for (let i = 0; i < count; i++) {
+    if (still) spawn(r);
+    else later(() => spawn(r), i * 650 + rand(0, 400));
+  }
+}
+
+hub.fractalField = { start, stop };
+start();
 })();

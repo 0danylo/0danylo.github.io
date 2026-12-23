@@ -1,5 +1,5 @@
-// The chaos game on the page side: the saved fractals, their rules and layout, and a worker that
-// draws one into a square. Used by the fading fractals and the Chaos game hover.
+// The chaos game on the page side: the saved fractals, random settings, their rules and layout,
+// and a worker that draws one into a square. Used by the fading fractals and the Chaos game hover.
 (() => {
 "use strict";
 // The fractals saved by main.py in the chaos-game repo, as [function, ...arguments], without the
@@ -73,21 +73,59 @@ worker.onmessage = (e) => {
   if (cb) cb(e.data);
 };
 
-function draw(index, W) {
-  const s = presetState(PRESETS[index]);
+// Random rule settings, in the same form presetState gives. Most come out as flat static or
+// nearly nothing, so the page sends several and the worker keeps the first that looks good.
+const R = (lo, hi) => lo + Math.random() * (hi - lo);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+function randomSettings() {
+  // Avoid circle passes the looks-good check most often, and its big hole sits behind the
+  // buttons, so it gets a small share
+  const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
+  const s = { rule, sides: 3 + Math.floor(Math.random() * 6), mid: false, center: false, jump: 2, radius: 0, blocked: [], nsame: 1, raw: false };
+  if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
+  if (rule === "polygon") s.jump = R(1.4, 2.5);
+  if (rule === "circle") { s.radius = R(0.05, 0.3); s.jump = R(1.7, 2.9); }
+  if (rule === "restrict") {
+    s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
+    s.nsame = pick([1, 1, 1, 2, 2, 3]);
+    s.raw = s.nsame === 1 && Math.random() < 0.2;
+    s.jump = R(1.5, 3);
+  }
+  return s;
+}
+
+// What the worker's game() takes for settings s laid out in a W x W square.
+function jobOf(s, W) {
   const { v, size } = vertices(s, W);
   const V = v.length;
+  return {
+    verts: Float64Array.from(v.flat()), jump: s.jump, rule: s.rule, r: s.radius * size,
+    blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
+    seed: Math.floor(Math.random() * 2 ** 31),
+  };
+}
+
+function post(m) {
   const id = nextId++;
   return new Promise((resolve) => {
     pending.set(id, resolve);
-    worker.postMessage({
-      id, W, verts: Float64Array.from(v.flat()),
-      points: Math.min(2500000, Math.round(W * W * 2.2)), jump: s.jump, rule: s.rule,
-      r: s.radius * size, blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))],
-      nsame: s.nsame, raw: s.raw, seed: Math.floor(Math.random() * 2 ** 31),
-    });
+    worker.postMessage({ ...m, id });
   });
 }
 
-hub.chaos = { PRESETS, presetState, vertices, draw, workerUrl };
+const pointsFor = (W) => Math.min(2500000, Math.round(W * W * 2.2));
+const draw = (index, W) => post({ W, points: pointsFor(W), ...jobOf(presetState(PRESETS[index]), W) });
+
+// A random fractal, drawn whole: 12 random settings and a saved fractal last. The worker draws
+// the first that looks good, or the saved one if none does (pickStill in worker/live.js).
+function drawRandom(W) {
+  const G = 512;
+  const list = [...Array.from({ length: 12 }, randomSettings), presetState(pick(PRESETS))];
+  return post({
+    type: "pick", W, points: pointsFor(W),
+    candidates: list.map((s) => ({ check: { ...jobOf(s, G), G, trim: 0.08, cx: G / 2, cy: G / 2 }, draw: jobOf(s, W) })),
+  });
+}
+
+hub.chaos = { PRESETS, presetState, vertices, randomSettings, draw, drawRandom, workerUrl };
 })();

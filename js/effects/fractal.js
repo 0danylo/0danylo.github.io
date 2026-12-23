@@ -2,43 +2,38 @@
 (() => {
 "use strict";
 const { burst, still } = hub;
-const { PRESETS, presetState, vertices, draw, workerUrl } = hub.chaos;
+const { PRESETS, presetState, vertices, randomSettings, draw, workerUrl } = hub.chaos;
 // Chaos game: one random fractal at a random angle and zoom (1 to 100 times) over the whole
 // background, drawn live in its own worker so it can be seen building up. A new one each hover.
 // (Without OffscreenCanvas it's drawn in one go, unzoomed.)
 let whole = null;
 
-// Random rule settings, in the same form presetState gives. Most come out as flat static or
-// nearly nothing, so the page sends several and the worker keeps the first that looks good.
-const R = (lo, hi) => lo + Math.random() * (hi - lo);
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-function randomSettings() {
-  // Avoid circle passes the looks-good check most often, and its big hole sits behind the
-  // buttons, so it gets a small share
-  const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
-  const s = { rule, sides: 3 + Math.floor(Math.random() * 6), mid: false, center: false, jump: 2, radius: 0, blocked: [], nsame: 1, raw: false };
-  if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
-  if (rule === "polygon") s.jump = R(1.4, 2.5);
-  if (rule === "circle") { s.radius = R(0.05, 0.3); s.jump = R(1.7, 2.9); }
-  if (rule === "restrict") {
-    s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
-    s.nsame = pick([1, 1, 1, 2, 2, 3]);
-    s.raw = s.nsame === 1 && Math.random() < 0.2;
-    s.jump = R(1.5, 3);
-  }
-  return s;
-}
 const TRIES = 12;
+
+const EXPLORER = "https://0danylo.github.io/chaos-game/optimized/web/";
+
+// The explorer link for settings s turned by `turn` radians, and the view the worker picked
+// (look, in G x G layout units), if it says.
+function linkFor(s, seed, turn, G, look) {
+  const q = new URLSearchParams({
+    rule: s.rule, sides: s.sides, mid: +s.mid, center: +s.center, jump: +s.jump.toFixed(4), radius: +s.radius.toFixed(4),
+    blocked: s.blocked.join(","), nsame: s.nsame, raw: +s.raw, seed,
+    turn: +(turn * 180 / Math.PI).toFixed(2),
+  });
+  if (look) for (const [k, v] of [["x", (look.cx - look.side / 2) / G], ["y", (look.cy - look.side / 2) / G], ["s", look.side / G]]) q.set(k, +v.toPrecision(6));
+  return EXPLORER + "?" + q;
+}
 
 function stopFractal(now) {
   if (!whole) return;
-  const { w, cv } = whole;
+  const { w, cv, button } = whole;
   whole = null;
+  if (button) button.href = EXPLORER;
   const end = () => { if (w) w.terminate(); cv.remove(); };
   if (now) end(); else setTimeout(end, 450);
 }
 
-function showFractal() {
+function showFractal(button) {
   stopFractal(true);
   const vw = innerWidth, vh = innerHeight;
   const cv = document.createElement("canvas");
@@ -66,12 +61,19 @@ function showFractal() {
     };
   };
   // random settings first, a saved fractal last in case none of them looks good
-  const candidates = [...Array.from({ length: TRIES }, () => jobFor(randomSettings())), jobFor(presetState(PRESETS[index]))];
+  const sets = [...Array.from({ length: TRIES }, randomSettings), presetState(PRESETS[index])];
+  const candidates = sets.map(jobFor);
   const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates };
   let w = null;
   if (cv.transferControlToOffscreen) {
     const off = cv.transferControlToOffscreen();
     w = new Worker(workerUrl);
+    // the worker says which settings it drew, and where it zoomed: while it shows, the button
+    // opens the explorer on that
+    w.onmessage = (e) => {
+      const k = e.data.picked;
+      if (hub.settingLinks && button && whole && whole.w === w && sets[k]) button.href = linkFor(sets[k], candidates[k].seed, turn, G, e.data.look);
+    };
     w.postMessage({ ...job, canvas: off }, [off]);
   } else {
     // no OffscreenCanvas: draw it in one go instead, turned and zoomed past its margins
@@ -87,7 +89,8 @@ function showFractal() {
       ctx.drawImage(tmp, -S / 2, -S / 2, S, S);
     });
   }
-  whole = { w, cv };
+  whole = { w, cv, button };
+  if (hub.settingLinks && button && !w) button.href = linkFor(sets[sets.length - 1], candidates[candidates.length - 1].seed, turn, G, null);
   cv.getBoundingClientRect();
   cv.classList.add("on");
 }
