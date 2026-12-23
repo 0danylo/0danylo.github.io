@@ -28,7 +28,7 @@ const PRESETS = [
 
 // Turns a preset into rule settings. Blocked steps are signed: -1 is the vertex before the last one.
 function presetState([fn, ...a]) {
-  const s = { rule: "polygon", sides: 4, mid: false, center: false, jump: 2, radius: 0, blocked: [], nsame: 1, raw: false };
+  const s = { rule: "polygon", sides: 4, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
   switch (fn) {
     case "nflake": Object.assign(s, { sides: a[0], jump: a[1] }); break;
     case "carpet": Object.assign(s, { mid: true, jump: a[0] }); break;
@@ -81,15 +81,20 @@ function randomSettings() {
   // Avoid circle passes the looks-good check most often, and its big hole sits behind the
   // buttons, so it gets a small share
   const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
-  const s = { rule, sides: 3 + Math.floor(Math.random() * 6), mid: false, center: false, jump: 2, radius: 0, blocked: [], nsame: 1, raw: false };
+  // 3 to 12 sides, as the explorer offers, leaning toward fewer: more sides tend to blur into rings
+  const sides = pick([3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12]);
+  const s = { rule, sides, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
   if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
-  if (rule === "polygon") s.jump = R(1.4, 2.5);
-  if (rule === "circle") { s.radius = R(0.05, 0.3); s.jump = R(1.7, 2.9); }
+  // 9 to 12 corners blur into a flat ring at the jumps that suit fewer, so they jump less
+  const many = sides > 8;
+  if (rule === "polygon") s.jump = many ? R(1.3, 1.9) : R(1.4, 2.5);
+  // the center to avoid: a circle or, as in the explorer, a triangle, square, pentagon, hexagon or octagon
+  if (rule === "circle") { s.radius = R(0.05, 0.3); s.hole = pick([0, 0, 3, 4, 5, 6, 8]); s.jump = many ? R(1.5, 2.2) : R(1.7, 2.9); }
   if (rule === "restrict") {
     s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
     s.nsame = pick([1, 1, 1, 2, 2, 3]);
     s.raw = s.nsame === 1 && Math.random() < 0.2;
-    s.jump = R(1.5, 3);
+    s.jump = many ? R(1.4, 2.2) : R(1.5, 3);
   }
   return s;
 }
@@ -99,7 +104,7 @@ function jobOf(s, W) {
   const { v, size } = vertices(s, W);
   const V = v.length;
   return {
-    verts: Float64Array.from(v.flat()), jump: s.jump, rule: s.rule, r: s.radius * size,
+    verts: Float64Array.from(v.flat()), jump: s.jump, rule: s.rule, r: s.radius * size, hole: s.hole,
     blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
     seed: Math.floor(Math.random() * 2 ** 31),
   };
