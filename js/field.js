@@ -46,7 +46,10 @@ async function spawn(r) {
   if (r !== run) return;
   const { lo, hi } = sizes();
   const s = Math.round(rand(lo, hi));
-  const it = { s, ...place(s) };
+  // turned by any angle; it's placed by the square its turned corners reach, of side e
+  const turn = rand(0, 360), t = (turn * Math.PI) / 180;
+  const e = Math.round(s * (Math.abs(Math.cos(t)) + Math.abs(Math.sin(t))));
+  const it = { s: e, ...place(e) };
   live.add(it);
 
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -58,8 +61,8 @@ async function spawn(r) {
   cv.width = cv.height = W;
   cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
   Object.assign(cv.style, {
-    left: it.x + "px", top: it.y + "px", width: s + "px", height: s + "px",
-    transform: `rotate(${rand(-18, 18).toFixed(1)}deg)`,
+    left: it.x + (e - s) / 2 + "px", top: it.y + (e - s) / 2 + "px", width: s + "px", height: s + "px",
+    transform: `rotate(${turn.toFixed(1)}deg)`,
   });
   cv.style.setProperty("--o", rand(0.55, 0.95).toFixed(2));
   field.appendChild(cv);
