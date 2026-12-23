@@ -445,8 +445,8 @@ self.onmessage = (e) => {
   // ---------- hover bursts ----------
   const burst = document.getElementById("burst");
   const canHover = matchMedia("(hover: hover)").matches;
-  // Chaos game: one random fractal over the whole background, dim, drawn live in its own worker
-  // so it can be seen building up. A new one each hover.
+  // Chaos game: one random fractal at a random angle over the whole background, drawn live in its
+  // own worker so it can be seen building up. A new one each hover.
   let whole = null;
 
   function stopFractal(now) {
@@ -464,18 +464,22 @@ self.onmessage = (e) => {
     cv.className = "fade whole";
     cv.width = vw;
     cv.height = vh;
-    cv.style.setProperty("--o", "0.42");
+    cv.style.setProperty("--o", "0.7");
     burst.appendChild(cv);
 
     const index = Math.floor(Math.random() * PRESETS.length);
     const s = presetState(PRESETS[index]);
     // laid out in a G x G square; the worker zooms it in until it covers the screen with no empty sides
+    // Turned by a random angle about the center, and shrunk so the turned square still fits.
     const G = 512;
     const { v, size } = vertices(s, G);
     const V = v.length;
+    const turn = Math.random() * 2 * Math.PI, cos = Math.cos(turn), sin = Math.sin(turn);
+    const k = 1 / (Math.abs(cos) + Math.abs(sin));
+    const spin = ([x, y]) => [G / 2 + k * ((x - G / 2) * cos - (y - G / 2) * sin), G / 2 + k * ((x - G / 2) * sin + (y - G / 2) * cos)];
     const job = {
-      G, trim: 0.08, verts: Float64Array.from(v.flat()), cx: G / 2, cy: G / 2,
-      points: Math.min(4500000, Math.round(vw * vh * 3)), jump: s.jump, rule: s.rule, r: s.radius * size,
+      G, trim: 0.08, verts: Float64Array.from(v.flatMap(spin)), cx: G / 2, cy: G / 2,
+      points: Math.min(4500000, Math.round(vw * vh * 3)), jump: s.jump, rule: s.rule, r: s.radius * size * k,
       blocked: [...new Set(s.blocked.map((d) => ((d % V) + V) % V))], nsame: s.nsame, raw: s.raw,
       seed: Math.floor(Math.random() * 2 ** 31), still,
     };
@@ -485,13 +489,17 @@ self.onmessage = (e) => {
       w = new Worker(workerUrl);
       w.postMessage({ ...job, canvas: off }, [off]);
     } else {
-      // no OffscreenCanvas: draw it in one go instead, zoomed past its margins
-      const S = Math.max(vw, vh) * 1.2;
+      // no OffscreenCanvas: draw it in one go instead, turned and zoomed past its margins
+      const c = Math.abs(cos), n = Math.abs(sin);
+      const S = Math.max(vw * c + vh * n, vw * n + vh * c) * 1.2;
       draw(index, Math.min(Math.round(S), 1400)).then(({ W, rgba }) => {
         const tmp = document.createElement("canvas");
         tmp.width = tmp.height = W;
         tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
-        cv.getContext("2d").drawImage(tmp, (vw - S) / 2, (vh - S) / 2, S, S);
+        const ctx = cv.getContext("2d");
+        ctx.translate(vw / 2, vh / 2);
+        ctx.rotate(turn);
+        ctx.drawImage(tmp, -S / 2, -S / 2, S, S);
       });
     }
     whole = { w, cv };
@@ -702,8 +710,13 @@ self.onmessage = (e) => {
     svg.classList.add("on", "drawn");
   }
 
+  // Clicking a hovered button focuses it, which fires show() again; leave the effect running.
+  let current = null;
+
   function show(a) {
+    if (current === a && burst.querySelector(".on")) return;
     hide();
+    current = a;
     const kind = a.dataset.show;
     document.body.dataset.show = kind;
     if (kind === "fractals") showFractal();
@@ -712,6 +725,7 @@ self.onmessage = (e) => {
   }
 
   function hide() {
+    current = null;
     delete document.body.dataset.show;
     stopFractal();
     for (const el of burst.querySelectorAll(".on")) el.classList.remove("on");
@@ -727,8 +741,9 @@ self.onmessage = (e) => {
   for (const a of links.querySelectorAll("a[data-show]")) {
     a.addEventListener("mouseenter", () => show(a));
     a.addEventListener("focus", () => { loadCoverList(); show(a); });
-    a.addEventListener("mouseleave", hide);
-    a.addEventListener("blur", hide);
+    // only hide this button's own effect: clicking another button blurs this one first
+    a.addEventListener("mouseleave", () => { if (current === a) hide(); });
+    a.addEventListener("blur", () => { if (current === a) hide(); });
   }
 }
 </script>
