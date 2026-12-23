@@ -2,9 +2,10 @@
 // draws one into a square. Used by the fading fractals and the Chaos game hover.
 (() => {
 "use strict";
-// The 50 fractals saved by main.py in the chaos-game repo, as [function, ...arguments].
+// The fractals saved by main.py in the chaos-game repo, as [function, ...arguments], without the
+// pentagon and hexagon flakes (the explorer dropped them too).
 const PRESETS = [
-  ["nflake", 3, 2], ["nflake", 3, 2.8], ["nflake", 4, 2.25], ["nflake", 5, 2], ["nflake", 6, 1.8], ["carpet", 1.5, 0],
+  ["nflake", 3, 2], ["nflake", 3, 2.8], ["nflake", 4, 2.25], ["carpet", 1.5, 0],
   ["vicsek", 1.5, 0], ["avoiding_center_circle", 100, 1.9], ["avoiding_center_circle", 100, 2],
   ["avoiding_center_circle", 100, 2.5], ["no_neighbors_n_away_cw", 3, 1, 2.667], ["no_neighbors_n_away_cw", 4, 2, 2],
   ["no_neighbors_n_away_cw", 5, 1, 2], ["no_neighbors_n_away_cw", 5, 2, 2], ["no_repeats_if_last_n_same", 4, 2, 2],
