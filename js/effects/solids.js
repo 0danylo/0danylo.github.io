@@ -152,7 +152,7 @@ function stopSolid(now) {
   solid = null;
   it.w.terminate();
   if (it.unbind) it.unbind();
-  if (it.button) it.button.href = EXPLORER;
+  if (it.button) hub.setLink(it.button, EXPLORER);
   const end = () => {
     cancelAnimationFrame(it.raf);
     it.cv.remove();
@@ -223,16 +223,13 @@ function randomTurn() {
   ];
 }
 
-// The solid's points turned by Q, then moved up or down so its top and bottom corners sit the
-// same distance from the middle. It spins about the vertical line through where its corners
-// average out, so the fractal turns in place. (Spinning about the middle of the smallest circle
-// round it, seen from above, kept a tetrahedron's corners on screen but swung the whole thing
-// round by up to an eighth of the screen.)
+// The solid's points turned by Q, with the middle (where its corners average out) at the center
+// of the screen, so every shape sits centered and turns in place. (Centering a tetrahedron by
+// its top and bottom corners instead left its middle up to 5% of the screen high or low.)
 function placed(v, Q) {
   const t = v.map((p) => Q.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]));
-  const ys = t.map((p) => p[1]), my = (Math.max(...ys) + Math.min(...ys)) / 2;
-  const cx = t.reduce((s, p) => s + p[0], 0) / t.length, cz = t.reduce((s, p) => s + p[2], 0) / t.length;
-  return { pts: t.map(([x, y, z]) => [x - cx, y - my, z - cz]), shift: [cx, my, cz] };
+  const mid = [0, 1, 2].map((k) => t.reduce((s, p) => s + p[k], 0) / t.length);
+  return { pts: t.map((p) => p.map((x, k) => x - mid[k])), shift: mid };
 }
 
 // Angles for the 3D explorer's camera (turn about the vertical axis, then tilt, then roll about
@@ -306,7 +303,7 @@ function showSolid(button) {
     const a = anglesOf(M);
     const q = new URLSearchParams({ shape: set.shape, mid: +set.mid, faces: +set.faces, center: +set.center, rule: set.rule,
       jump: +set.jump.toFixed(4), yaw: +a.yaw.toFixed(3), pitch: +a.pitch.toFixed(3), roll: +a.roll.toFixed(3) });
-    button.href = EXPLORER + "?" + q;
+    hub.setLink(button, EXPLORER + "?" + q);
   };
 
   const frame = (t) => {
