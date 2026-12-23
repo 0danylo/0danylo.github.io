@@ -81,8 +81,10 @@ function randomSettings() {
   // Avoid circle passes the looks-good check most often, and its big hole sits behind the
   // buttons, so it gets a small share
   const rule = pick(["polygon", "polygon", "polygon", "restrict", "restrict", "restrict", "restrict", "restrict", "restrict", "circle"]);
-  // 3 to 12 sides, as the explorer offers, leaning toward fewer: more sides tend to blur into rings
-  const sides = pick([3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12]);
+  // 3 to 12 sides, as the explorer offers. 3 to 6 are four times as likely as each of 7 to 12,
+  // so more than 6 comes up about a quarter of the time. The center shape to avoid is picked
+  // on its own below, with no lean against its many-sided shapes.
+  const sides = pick([3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12]);
   const s = { rule, sides, mid: false, center: false, jump: 2, radius: 0, hole: 0, blocked: [], nsame: 1, raw: false };
   if (rule !== "circle") { s.mid = Math.random() < 0.2; s.center = Math.random() < 0.2; }
   // 9 to 12 corners blur into a flat ring at the jumps that suit fewer, so they jump less

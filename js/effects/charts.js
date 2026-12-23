@@ -2,8 +2,8 @@
 (() => {
 "use strict";
 const { burst, rand } = hub;
-// Charted: four made-up graphs, one in each of its styles (line, line and points, points,
-// steps), each wandering through its own part of the screen. New shapes every time.
+// Charted: four made-up graphs in its styles (line, line and points, points, steps), each
+// wandering through its own part of the screen. New shapes every time.
 const SVG = "http://www.w3.org/2000/svg";
 let charts = null;
 
@@ -14,8 +14,7 @@ function svgEl(name, attrs, parent) {
   return e;
 }
 
-// The made-up shapes a graph can follow, as y over t from 0 to 1. Each hover gives the three
-// banded graphs three different ones.
+// The made-up shapes a graph can follow, as y over t from 0 to 1. "jumps" (in walk) is one more.
 const gauss = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
 const SHAPES = {
   // a trend that turns once or twice
@@ -52,13 +51,13 @@ const SHAPES = {
   },
 };
 
-// n values from 0 to 1. "jumpy" stays high, low or in between for a while, wavering a little,
-// then jumps to another of the three: each stay lasts about 5 to 14% of the steps. Otherwise
-// the values follow `shape` with a random walk on top, of a random strength, and "hold"
-// repeats the last value now and then (for steps).
-function walk(n, hold, jumpy, shape) {
+// n values from 0 to 1. Shape "jumps" stays high, low or in between for a while, wavering a
+// little, then jumps to another of the three: each stay lasts about 5 to 14% of the steps. The
+// others follow SHAPES with a random walk on top, of a random strength, and "hold" repeats the
+// last value now and then (for steps).
+function walk(n, hold, shape) {
   const v = [];
-  if (jumpy) {
+  if (shape === "jumps") {
     const LEVELS = [[0, 0.18], [0.82, 1], [0.35, 0.65]];
     let band = Math.floor(Math.random() * 2), level = 0, left = 0;
     for (let i = 0; i < n; i++) {
@@ -100,23 +99,26 @@ function showCharts() {
 
   // each graph draws itself in 1.9 s, starting 0.2 s after the one before
   const DRAW = 1.9;
-  const styles = ["line", "lineWithPoints", "points", "step"].sort(() => Math.random() - 0.5);
-  // one graph swings over the whole page: any style but points, a different one each time
-  const swing = ["line", "lineWithPoints", "step"][Math.floor(Math.random() * 3)];
-  const shapes = Object.keys(SHAPES).sort(() => Math.random() - 0.5);
+  // Four graphs, each with any style and any shape, picked on its own, so two can match. A
+  // graph that jumps is never only points, which would scatter dots at random. One graph,
+  // picked at random, spans the whole page; the other three share it in bands.
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const graphs = Array.from({ length: 4 }, () => {
+    const shape = pick([...Object.keys(SHAPES), "jumps"]);
+    return { shape, style: pick(shape === "jumps" ? ["line", "lineWithPoints", "step"] : ["line", "lineWithPoints", "points", "step"]) };
+  });
+  const whole = Math.floor(Math.random() * 4);
   const blues = [BLUES[0], ...BLUES.slice(1).sort(() => Math.random() - 0.5)].slice(0, 4).sort(() => Math.random() - 0.5);
-  styles.forEach((style, k) => {
+  graphs.forEach(({ style, shape }, k) => {
     // a different blue for each graph, solid rather than see-through, so dots don't brighten
     // where graphs cross, and a graph's line and dots match
     const g = svgEl("g", {}, svg);
     g.style.setProperty("--c", blues[k]);
-    // the swinging graph uses the whole page; the other three share it in bands
-    const jumpy = style === swing;
-    const band = styles.filter((st) => st !== swing).indexOf(style);
-    const mid = jumpy ? vh / 2 : vh * (0.16 + 0.34 * band);
-    const span = jumpy ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
+    const all = k === whole, band = k - (k > whole);
+    const mid = all ? vh / 2 : vh * (0.16 + 0.34 * band);
+    const span = all ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
     const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));
-    const vals = walk(n, style === "step", jumpy, shapes[band]);
+    const vals = walk(n, style === "step", shape);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
     const delay = k * 0.2;
