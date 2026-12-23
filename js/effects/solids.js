@@ -128,6 +128,7 @@ function randomSettings() {
   return { ...pick(PRESETS) };
 }
 
+// Points add up; ones at the back count for 60% of ones at the front.
 const SOLID_VS = `attribute vec3 p;
 uniform mat4 mvp, mv;
 uniform float dist, rad, gain;
@@ -137,11 +138,12 @@ vec4 q = vec4(p * 2.0 - 1.0, 1.0);
 gl_Position = mvp * q;
 gl_PointSize = 1.0;
 float t = clamp((-(mv * q).z - (dist - rad)) / (2.0 * rad), 0.0, 1.0);
-w = gain * (1.0 - 0.75 * t);
+w = gain * (1.0 - 0.4 * t);
 }`;
 const SOLID_FS = `precision mediump float;
 varying float w;
 void main() { gl_FragColor = vec4(w, w, w, 1.0); }`;
+const EXPLORER = "https://0danylo.github.io/chaos-game/optimized/web/3d/";
 let solid = null;
 
 function stopSolid(now) {
@@ -149,6 +151,8 @@ function stopSolid(now) {
   const it = solid;
   solid = null;
   it.w.terminate();
+  if (it.unbind) it.unbind();
+  if (it.button) it.button.href = EXPLORER;
   const end = () => {
     cancelAnimationFrame(it.raf);
     it.cv.remove();
@@ -158,7 +162,56 @@ function stopSolid(now) {
   if (now) end(); else setTimeout(end, 450);
 }
 
-function showSolid() {
+// The camera: a narrow view from far off, so the near side doesn't loom over the far side and
+// pull the shape off center. The shape is a little taller than the screen, so it runs off the
+// top and bottom. Turn about the vertical axis, tilt toward the viewer, step back, then
+// perspective (columns of 4, as WebGL takes them).
+function camera(vw, vh, rad, pitch) {
+  const tan = Math.tan(6 * Math.PI / 180);
+  const across = Math.min(1.15 * vh, 0.95 * vw);
+  const dist = Math.max(1.5 * rad, rad * vh / (tan * across));
+  const near = Math.max(0.05, dist - 1.1 * rad), far = dist + 1.1 * rad;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const fx = vh / vw / tan, fy = 1 / tan, A = (far + near) / (near - far), B = 2 * far * near / (near - far);
+  return {
+    dist,
+    at(yaw) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const mv = [cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, 0, -dist, 1];
+      const mvp = [];
+      for (let c = 0; c < 16; c += 4) mvp.push(fx * mv[c], fy * mv[c + 1], A * mv[c + 2] + B * mv[c + 3], -mv[c + 2]);
+      return { mv, mvp };
+    },
+  };
+}
+
+// How bright: a quick sample of points, seen as the first frame will see them, finds where the
+// brightest 1% of lit 8 x 8 px blocks starts, as the 2D hover does. The gain puts that level at
+// 55% of white. Each point has to add at least 0.04 to show in the 8-bit picture, so where the
+// gain would come out lower, fewer points are drawn instead.
+function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points) {
+  const N = 120000, B = 8, cw = Math.ceil(vw / B), ch = Math.ceil(vh / B), cells = new Float64Array(cw * ch);
+  const { mv } = cam.at(yaw), f = 1 / set.jump, tan = Math.tan(6 * Math.PI / 180);
+  let x = verts[0], y = verts[1], z = verts[2], last = 0;
+  for (let i = -64; i < N; i++) {
+    const ok = sh.allowed[last], j = ok[(Math.random() * ok.length) | 0];
+    last = j;
+    x += (verts[3 * j] - x) * f; y += (verts[3 * j + 1] - y) * f; z += (verts[3 * j + 2] - z) * f;
+    if (i < 0) continue;
+    const ex = mv[0] * x + mv[4] * y + mv[8] * z, ey = mv[1] * x + mv[5] * y + mv[9] * z, ez = mv[2] * x + mv[6] * y + mv[10] * z + mv[14];
+    const sx = (ex / (-ez * tan) * vh / vw + 1) / 2 * vw, sy = (1 - ey / (-ez * tan)) / 2 * vh;
+    if (sx < 0 || sy < 0 || sx >= vw || sy >= vh) continue;
+    const t = Math.min(1, Math.max(0, (-ez - (cam.dist - rad)) / (2 * rad)));
+    cells[((sy / B) | 0) * cw + ((sx / B) | 0)] += 1 - 0.4 * t;
+  }
+  const lit = cells.filter((c) => c > 0).sort();
+  if (!lit.length) return { gain: 0.18, points };
+  const perPixel = lit[Math.floor(lit.length * 0.99)] / (B * B) * points / N;   // at the brightest 1%
+  const gain = 0.55 / perPixel;
+  return gain >= 0.04 ? { gain, points } : { gain: 0.04, points: Math.max(200000, Math.round(points * gain / 0.04)) };
+}
+
+function showSolid(button) {
   stopSolid(true);
   const vw = innerWidth, vh = innerHeight;
   const cv = document.createElement("canvas");
@@ -180,11 +233,15 @@ function showSolid() {
   const u = (n) => gl.getUniformLocation(prog, n);
 
   const set = hub.effects.solids.settings || randomSettings(), sh = shapeOf(set);
-  hub.effects.solids.last = set;
   const R = Math.max(...sh.v.flat().map(Math.abs));
   const verts = Float64Array.from(sh.v.flat().map((x) => x / R));
   const rad = Math.max(...sh.v.map((q) => Math.hypot(...q))) / R;
-  const points = Math.min(3000000, Math.round(vw * vh * 1.6));
+  const pitch = rand(0.25, 0.55), cam = camera(vw, vh, rad, pitch);
+  let yaw = Math.random() * 2 * Math.PI, last = 0, count = 0, drawn = -1;
+  const turn = Math.random() < 0.5 ? -0.12 : 0.12;
+  const { gain, points } = brightness(sh, set, verts, cam, yaw, rad, vw, vh, Math.min(3000000, Math.round(vw * vh * 1.6)));
+  hub.effects.solids.last = { ...set, gain, points };
+
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, points * 8, gl.STATIC_DRAW);
@@ -194,15 +251,6 @@ function showSolid() {
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.viewport(0, 0, vw, vh);
 
-  // a little taller than the screen, so it runs off the top and bottom; the camera stays outside it
-  const tan = Math.tan(15 * Math.PI / 180);
-  const across = Math.min(1.15 * vh, 0.95 * vw);
-  const dist = Math.max(1.5 * rad, rad * vh / (tan * across));
-  const near = Math.max(0.05, dist - 1.1 * rad), far = dist + 1.1 * rad;
-  const pitch = rand(0.25, 0.55), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  let yaw = Math.random() * 2 * Math.PI, last = 0, count = 0, drawn = -1;
-  const turn = Math.random() < 0.5 ? -0.12 : 0.12;
-
   const w = new Worker(workerUrl);
   w.onmessage = (e) => {
     const data = new Uint16Array(e.data.data);
@@ -211,30 +259,39 @@ function showSolid() {
   };
   w.postMessage({ type: "points3d", verts, allowed: sh.allowed, jump: set.jump, points, seed: Math.floor(Math.random() * 2 ** 31), still });
 
+  // While it shows, the button opens the 3D explorer on these settings, seen from this angle.
+  const link = () => {
+    if (!hub.settingLinks || !button || solid !== it) return;
+    const q = new URLSearchParams({ shape: set.shape, mid: +set.mid, faces: +set.faces, center: +set.center, rule: set.rule,
+      jump: +set.jump.toFixed(4), yaw: +(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).toFixed(3), pitch: +pitch.toFixed(3) });
+    button.href = EXPLORER + "?" + q;
+  };
+
   const frame = (t) => {
     it.raf = requestAnimationFrame(frame);
     if (still && drawn === count) return;
     drawn = count;
     if (!still) yaw += last ? Math.min(0.05, (t - last) / 1000) * turn : 0;
     last = t;
-    // turn about the vertical axis, tilt toward the viewer, step back; then perspective
-    // (columns of 4, as WebGL takes them)
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const mv = [cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, 0, -dist, 1];
-    const fx = vh / vw / tan, fy = 1 / tan, A = (far + near) / (near - far), B = 2 * far * near / (near - far);
-    const mvp = [];
-    for (let c = 0; c < 16; c += 4) mvp.push(fx * mv[c], fy * mv[c + 1], A * mv[c + 2] + B * mv[c + 3], -mv[c + 2]);
+    const { mv, mvp } = cam.at(yaw);
     gl.uniformMatrix4fv(u("mvp"), false, mvp);
     gl.uniformMatrix4fv(u("mv"), false, mv);
-    gl.uniform1f(u("dist"), dist);
+    gl.uniform1f(u("dist"), cam.dist);
     gl.uniform1f(u("rad"), rad);
-    gl.uniform1f(u("gain"), 0.18);
+    gl.uniform1f(u("gain"), gain);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (count) gl.drawArrays(gl.POINTS, 0, count);
   };
-  const it = { w, cv, gl, raf: 0 };
+  const it = { w, cv, gl, raf: 0, button };
   solid = it;
+  link();
+  // keep the link on the angle shown: before the click opens it, and now and then for copying
+  if (button) {
+    button.addEventListener("click", link);
+    const tick = setInterval(() => (solid === it ? link() : clearInterval(tick)), 500);
+    it.unbind = () => button.removeEventListener("click", link);
+  }
   burst.appendChild(cv);
   it.raf = requestAnimationFrame(frame);
   cv.getBoundingClientRect();
