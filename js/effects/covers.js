@@ -121,7 +121,7 @@ function showCovers(from) {
   const far = Math.hypot(innerWidth, innerHeight);
   for (const img of tiles.box.children) {
     const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy);
-    img.style.setProperty("--d", (d / far * 0.5).toFixed(3) + "s");
+    img.style.setProperty("--d", (d / far).toFixed(3) + "s");
     img.classList.add("on");
   }
 }
@@ -131,7 +131,7 @@ function hideCovers() {
   if (tiles && tiles.shown) {
     const old = tiles;
     tiles = null;
-    setTimeout(() => { old.box.remove(); if (!tiles) buildTiles(); }, 450);
+    setTimeout(() => { old.box.remove(); if (!tiles) buildTiles(); }, 850);
   }
 }
 
