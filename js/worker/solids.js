@@ -4,6 +4,11 @@
 // chunks, as x, y, z from 0 to 65535 plus a spare slot, so the solid can be seen filling in.
 function points3d(m) {
   const v = m.verts, V = v.length / 3, f = 1 / m.jump;
+  // the vertices each may be followed by, under the rule: list[start[u] .. start[u] + len[u])
+  const start = new Int32Array(V), len = new Int32Array(V), list = [];
+  for (let u = 0; u < V; u++) { const ok = m.allowed ? m.allowed[u] : [...Array(V).keys()]; start[u] = list.length; len[u] = ok.length; list.push(...ok); }
+  const nexts = Int32Array.from(list);
+  let last = 0;
   let [a, b, c, d] = seedRng(m.seed);
   let x = v[0], y = v[1], z = v[2], done = 0, batch = m.still ? m.points : 3000, burn = 64;
   const top = Math.max(20000, Math.round(m.points / 90));
@@ -17,7 +22,8 @@ function points3d(m) {
       b = (c + (c << 3)) | 0;
       c = (c << 21) | (c >>> 11);
       c = (c + t0) | 0;
-      const j = ((t0 >>> 0) * V / 4294967296) | 0;
+      const j = nexts[start[last] + (((t0 >>> 0) * len[last] / 4294967296) | 0)];
+      last = j;
       x += (v[3 * j] - x) * f; y += (v[3 * j + 1] - y) * f; z += (v[3 * j + 2] - z) * f;
       if (burn > 0) { burn--; continue; }
       out[4 * i] = (x * 0.5 + 0.5) * 65535 + 0.5;
