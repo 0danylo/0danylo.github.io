@@ -4,8 +4,9 @@
 const { burst, rand, still } = hub;
 const { workerUrl } = hub.chaos;
 // Chaos game 3D: a big fractal solid turning slowly behind the buttons, filling in as it
-// turns. Points add up in WebGL, dimmer toward the back. A random one each hover, from the
-// ones thin enough to see through.
+// turns. Points add up in WebGL, dimmer toward the back. Random settings each hover, like the
+// 2D one: a solid, maybe with extra points, a rule, and a jump picked so the fractal is thin
+// enough to see through.
 const signs = (pts) => {
   const out = new Map();
   for (const p of pts) for (let m = 0; m < 8; m++) {
@@ -15,13 +16,118 @@ const signs = (pts) => {
   return [...out.values()];
 };
 const cyc = (p) => [p, [p[1], p[2], p[0]], [p[2], p[0], p[1]]];
+const PHI = (1 + Math.sqrt(5)) / 2;
+const TETRA = [[0, 1, 0], [Math.sqrt(8 / 9), -1 / 3, 0], [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)], [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)]];
 const CUBE = signs([[1, 1, 1]]);
-const SOLIDS = [
-  { v: [[0, 1, 0], [Math.sqrt(8 / 9), -1 / 3, 0], [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)], [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)]], jump: 2 },   // Sierpinski tetrahedron
-  { v: signs(cyc([1, 0, 0])), jump: 1.8 },                       // octahedron
-  { v: CUBE, jump: 1.5 },                                        // Cantor dust
-  { v: [...CUBE, [0, 0, 0]], jump: 1.5 },                        // Vicsek cube
+const OCTA = signs(cyc([1, 0, 0]));
+const ICOSA = signs(cyc([0, 1, PHI]));
+const DODECA = signs([[1, 1, 1], ...cyc([0, 1 / PHI, PHI])]);
+// corners, and directions to the face centers (the corners of the dual solid)
+const SOLIDS = {
+  tetrahedron: { v: TETRA, faces: TETRA.map((p) => p.map((x) => -x)) },
+  cube: { v: CUBE, faces: OCTA },
+  octahedron: { v: OCTA, faces: CUBE },
+  dodecahedron: { v: DODECA, faces: ICOSA },
+  icosahedron: { v: ICOSA, faces: DODECA },
+};
+// what to fall back on: ones that look good, from the 3D explorer's makers
+const PRESETS = [
+  { shape: "tetrahedron", rule: "any", jump: 2 },
+  { shape: "octahedron", rule: "any", jump: 1.8 },
+  { shape: "cube", rule: "any", jump: 1.5 },
+  { shape: "cube", center: true, rule: "any", jump: 1.5 },
+  { shape: "cube", rule: "noneighbor", jump: 2 },
+  { shape: "tetrahedron", faces: true, rule: "any", jump: 1.8 },
+  { shape: "icosahedron", rule: "noneighbor", jump: 1.8 },
 ];
+
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// pairs of points at the shortest distance between any two
+function closestPairs(pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) best = Math.min(best, dist3(pts[i], pts[j]));
+  const pairs = [];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (dist3(pts[i], pts[j]) < best * (1 + 1e-6)) pairs.push([i, j]);
+  return pairs;
+}
+
+// The points of a setting, and the vertices each may be followed by under its rule. Neighbors
+// are points at the shortest distance; under No neighbors a point may still follow itself.
+function shapeOf(s) {
+  const solid = SOLIDS[s.shape], base = solid.v;
+  const v = base.map((p) => p.slice());
+  if (s.mid) for (const [i, j] of closestPairs(base)) v.push(base[i].map((x, k) => (x + base[j][k]) / 2));
+  if (s.faces) for (const d of solid.faces) {
+    const top = Math.max(...base.map((p) => dot(p, d)));
+    const face = base.filter((p) => dot(p, d) > top - 1e-6);
+    v.push([0, 1, 2].map((k) => face.reduce((t, p) => t + p[k], 0) / face.length));
+  }
+  if (s.center) v.push([0, 0, 0]);
+  const V = v.length, adj = new Uint8Array(V * V);
+  for (const [i, j] of closestPairs(v)) adj[i * V + j] = adj[j * V + i] = 1;
+  const allowed = [];
+  for (let u = 0; u < V; u++) {
+    const ok = [];
+    for (let j = 0; j < V; j++) if (!(s.rule === "norepeat" && j === u) && !(s.rule === "noneighbor" && adj[u * V + j])) ok.push(j);
+    allowed.push(ok);
+  }
+  return { v, V, allowed };
+}
+
+// How fast the number of allowed vertex sequences grows (the largest eigenvalue of the
+// allowed moves), or 0 when some vertex can't reach every other one: then the point ends up
+// stuck in part of the shape, or on one spot.
+function growth(sh) {
+  const { V, allowed } = sh;
+  const reach = (from, back) => {
+    const seen = new Uint8Array(V), todo = [from];
+    seen[from] = 1;
+    while (todo.length) {
+      const u = todo.pop();
+      for (let j = 0; j < V; j++) if (!seen[j] && (back ? allowed[j].includes(u) : allowed[u].includes(j))) { seen[j] = 1; todo.push(j); }
+    }
+    return seen.every(Boolean);
+  };
+  if (!reach(0, false) || !reach(0, true)) return 0;
+  let x = new Float64Array(V).fill(1), g = 0;
+  for (let it = 0; it < 200; it++) {
+    const y = new Float64Array(V);
+    for (let u = 0; u < V; u++) for (const j of allowed[u]) y[u] += x[j];
+    const n = Math.max(...y);
+    g = n / Math.max(...x);
+    x = y.map((t) => t / n);
+  }
+  return g;
+}
+// The fractal's dimension for a jump: log(growth) / log(1 / scale), each step shrinking by 1 - 1/jump.
+const dimension = (g, jump) => Math.log(g) / -Math.log(1 - 1 / jump);
+
+// Fractals of dimension about 2.2 or less read as a see-through glow; denser ones start to
+// look like fog. So a random setting gets a random target dimension from 1.6 to 2.2, and the
+// jump that gives it.
+const DIM = [1.6, 2.2];
+const R = (lo, hi) => lo + Math.random() * (hi - lo);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+function randomSettings() {
+  for (let tries = 0; tries < 20; tries++) {
+    const s = {
+      shape: pick(["tetrahedron", "cube", "cube", "octahedron", "dodecahedron", "icosahedron"]),
+      mid: Math.random() < 0.2, faces: Math.random() < 0.2, center: Math.random() < 0.25,
+      rule: pick(["any", "any", "norepeat", "noneighbor"]),
+    };
+    const g = growth(shapeOf(s));
+    if (g < 2) continue;
+    const D = R(DIM[0], DIM[1]);
+    s.jump = 1 / (1 - g ** (-1 / D));
+    // past 2.6 the copies overlap so much that the dimension says little
+    if (s.jump > 2.6) continue;
+    s.dim = D;
+    return s;
+  }
+  return { ...pick(PRESETS) };
+}
+
 const SOLID_VS = `attribute vec3 p;
 uniform mat4 mvp, mv;
 uniform float dist, rad, gain;
@@ -73,10 +179,11 @@ function showSolid() {
   gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const pick = SOLIDS[Math.floor(Math.random() * SOLIDS.length)];
-  const R = Math.max(...pick.v.flat().map(Math.abs));
-  const verts = Float64Array.from(pick.v.flat().map((x) => x / R));
-  const rad = Math.max(...pick.v.map((q) => Math.hypot(...q))) / R;
+  const set = hub.effects.solids.settings || randomSettings(), sh = shapeOf(set);
+  hub.effects.solids.last = set;
+  const R = Math.max(...sh.v.flat().map(Math.abs));
+  const verts = Float64Array.from(sh.v.flat().map((x) => x / R));
+  const rad = Math.max(...sh.v.map((q) => Math.hypot(...q))) / R;
   const points = Math.min(3000000, Math.round(vw * vh * 1.6));
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -102,7 +209,7 @@ function showSolid() {
     gl.bufferSubData(gl.ARRAY_BUFFER, e.data.offset * 8, data);
     count = e.data.offset + data.length / 4;
   };
-  w.postMessage({ type: "points3d", verts, jump: pick.jump, points, seed: Math.floor(Math.random() * 2 ** 31), still });
+  w.postMessage({ type: "points3d", verts, allowed: sh.allowed, jump: set.jump, points, seed: Math.floor(Math.random() * 2 ** 31), still });
 
   const frame = (t) => {
     it.raf = requestAnimationFrame(frame);
@@ -134,5 +241,6 @@ function showSolid() {
   cv.classList.add("on");
 }
 
-hub.effects.solids = { show: showSolid, hide: () => stopSolid() };
+// shapeOf, growth, dimension, randomSettings, settings (to force one) and last are for tests
+hub.effects.solids = { show: showSolid, hide: () => stopSolid(), shapeOf, growth, dimension, randomSettings, PRESETS, settings: null };
 })();
