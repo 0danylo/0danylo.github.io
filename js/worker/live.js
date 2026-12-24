@@ -327,5 +327,7 @@ function live(m) {
     }
     if (done < total) next(frame);
   };
-  frame();
+  // got ready ahead of the hover: draw when the page says "go" (main.js)
+  if (m.wait) self.go = frame;
+  else frame();
 }

@@ -37,17 +37,39 @@ function stopFractal(now) {
   if (button) hub.setLink(button, EXPLORER);
   const end = () => { if (w) w.terminate(); cv.remove(); };
   if (now) end(); else setTimeout(end, 450);
+  // if it was left before its settings came back, the next one is got ready now
+  later(getReady);
 }
 
-function showFractal(button) {
-  stopFractal(true);
+// The next hover's fractal is got ready ahead (prepare), as soon as the mouse first moves and
+// again once each hover's settings are known, so a hover only has to start drawing it. Picking
+// settings that look good takes from a tenth of a second to a second.
+let ready = null;
+const later = (fn) => setTimeout(fn, 200);
+function getReady() {
+  if (!ready && !(whole && !whole.pick && whole.w)) ready = prepare();
+}
+// after the window changes size (resized, full screen), the one got ready is made again to fit
+let resized = 0;
+addEventListener("resize", () => {
+  clearTimeout(resized);
+  resized = setTimeout(() => {
+    if (!ready || (ready.vw === innerWidth && ready.vh === innerHeight)) return;
+    if (ready.w) ready.w.terminate();
+    ready = null;
+    getReady();
+  }, 300);
+});
+
+// A hover's fractal: a canvas the size of the screen and, with OffscreenCanvas, a worker that
+// picks its settings and gets ready to draw, then waits for "go".
+function prepare() {
   const vw = innerWidth, vh = innerHeight;
   const cv = document.createElement("canvas");
   cv.className = "fade whole";
   cv.width = vw;
   cv.height = vh;
   cv.style.setProperty("--o", "1");
-  burst.appendChild(cv);
 
   // The number of corners is picked first, by its odds, but never the last hover's, and all the
   // random settings use it. Else the counts that more often look good (3 and 4) show more than
@@ -78,23 +100,51 @@ function showFractal(button) {
   const sets = [...Array.from({ length: TRIES }, () => randomSettings({ sides })), presetState(PRESETS[index])];
   const candidates = sets.map(jobFor);
   const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates, avoid: last && last.empty != null ? last.empty : -1 };
-  let w = null;
+  const p = { vw, vh, cv, w: null, sets, candidates, turn, G, index, sides: cornersOf(index), pick: null, button: null };
   if (cv.transferControlToOffscreen) {
     const off = cv.transferControlToOffscreen();
-    w = new Worker(workerUrl);
-    // the worker says which settings it drew, and where it zoomed: while it shows, the button
-    // opens the explorer on that
-    w.onmessage = (e) => {
-      const k = e.data.picked;
-      if (whole && whole.w === w && sets[k]) last = { sides: sets[k].sides, empty: e.data.empty };
-      if (hub.settingLinks && button && whole && whole.w === w && sets[k]) hub.setLink(button, linkFor(sets[k], candidates[k].seed, turn, G, e.data.look));
+    p.w = new Worker(workerUrl);
+    // the worker says which settings it drew, and where it zoomed
+    p.w.onmessage = (e) => {
+      p.pick = e.data;
+      if (whole === p) picked(p);
     };
-    w.postMessage({ ...job, canvas: off }, [off]);
+    p.w.postMessage({ ...job, canvas: off, wait: true }, [off]);
+  }
+  return p;
+}
+
+// Once a showing fractal's settings are known: the next hover avoids them, the button opens the
+// explorer on them while it shows, and the next hover's fractal is got ready.
+function picked(p) {
+  const k = p.pick.picked, s = p.sets[k];
+  if (!s) return;
+  last = { sides: s.sides, empty: p.pick.empty };
+  if (hub.settingLinks && p.button) hub.setLink(p.button, linkFor(s, p.candidates[k].seed, p.turn, p.G, p.pick.look));
+  later(getReady);
+}
+
+function showFractal(button) {
+  stopFractal(true);
+  let p = ready;
+  ready = null;
+  // made for another screen size: start again
+  if (p && (p.vw !== innerWidth || p.vh !== innerHeight)) {
+    if (p.w) p.w.terminate();
+    p = null;
+  }
+  p = p || prepare();
+  p.button = button;
+  whole = p;
+  burst.appendChild(p.cv);
+  if (p.w) {
+    p.w.postMessage({ type: "go" });
+    if (p.pick) picked(p);
   } else {
-    // no OffscreenCanvas: draw it in one go instead, turned and zoomed past its margins
-    const c = Math.abs(cos), n = Math.abs(sin);
+    // no OffscreenCanvas: draw the saved fractal in one go instead, turned and zoomed past its margins
+    const { vw, vh, cv, turn } = p, c = Math.abs(Math.cos(turn)), n = Math.abs(Math.sin(turn));
     const S = Math.max(vw * c + vh * n, vw * n + vh * c) * 1.2;
-    draw(index, Math.min(Math.round(S), 1400)).then(({ W, rgba }) => {
+    draw(p.index, Math.min(Math.round(S), 1400)).then(({ W, rgba }) => {
       const tmp = document.createElement("canvas");
       tmp.width = tmp.height = W;
       tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), W, W), 0, 0);
@@ -103,14 +153,14 @@ function showFractal(button) {
       ctx.rotate(turn);
       ctx.drawImage(tmp, -S / 2, -S / 2, S, S);
     });
+    last = { sides: p.sides, empty: null };
+    const k = p.sets.length - 1;
+    if (hub.settingLinks && button) hub.setLink(button, linkFor(p.sets[k], p.candidates[k].seed, turn, p.G, null));
   }
-  whole = { w, cv, button };
-  if (!w) last = { sides: cornersOf(index), empty: null };
-  if (hub.settingLinks && button && !w) hub.setLink(button, linkFor(sets[sets.length - 1], candidates[candidates.length - 1].seed, turn, G, null));
-  cv.getBoundingClientRect();
-  cv.classList.add("on");
+  p.cv.getBoundingClientRect();
+  p.cv.classList.add("on");
 }
 
 // randomSettings is also read by tests
-hub.effects.fractals = { show: showFractal, hide: () => stopFractal(), randomSettings };
+hub.effects.fractals = { show: showFractal, hide: () => stopFractal(), preload: getReady, randomSettings };
 })();
