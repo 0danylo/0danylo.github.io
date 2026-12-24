@@ -49,11 +49,14 @@ const norm = (s) => (s || "").toLowerCase().replace(/\s*[([].*?[)\]]/g, "").repl
 // Every album seen, with how often (count), which songs, and the newest playlist add, save or play.
 async function collect(tok) {
   const albums = new Map();
+  // the album's image id, or null with no cover or not one image in three sizes
+  const imageOf = (al) => {
+    const ids = (al?.images || []).map((i) => (i.url.match(/\/image\/ab67616d0000[0-9a-f]{4}([0-9a-f]{24})$/) || [])[1]);
+    return ids.length && ids[0] && ids.every((x) => x === ids[0]) ? ids[0] : null;
+  };
   const add = (al, when, song) => {
-    if (!al || !al.id) return;
-    const ids = (al.images || []).map((i) => (i.url.match(/\/image\/ab67616d0000[0-9a-f]{4}([0-9a-f]{24})$/) || [])[1]);
-    if (!ids.length || !ids[0] || ids.some((x) => x !== ids[0])) return;   // no cover, or not one image in three sizes
-    const a = albums.get(al.id) || { id: al.id, name: al.name || "", artists: (al.artists || []).map((x) => x.name), imageId: ids[0], tracks: al.total_tracks || 0, count: 0, songs: new Set(), last: null };
+    if (!al || !al.id || !imageOf(al)) return;
+    const a = albums.get(al.id) || { id: al.id, name: al.name || "", artists: (al.artists || []).map((x) => x.name), imageId: imageOf(al), tracks: al.total_tracks || 0, count: 0, songs: new Set(), last: null };
     a.count++;
     if (song) a.songs.add(norm(song));
     if (when && (!a.last || when > a.last)) a.last = when;
@@ -66,11 +69,22 @@ async function collect(tok) {
   }
   for (const s of await all(tok, "/me/albums?limit=50")) add(s?.album, s?.added_at, null);
   for (const p of (await api(tok, "/me/player/recently-played?limit=50")).items) add(track(p)?.album, p?.played_at, track(p)?.name);
+  // own playlists, but not those named in curation.skipPlaylists: their albums are noted (skipped)
+  // so a cover that only came from them doesn't stay on as one that left the sources
+  const skipNames = new Set((cur.skipPlaylists || []).map((n) => n.trim().toLowerCase()));
   const lists = (await all(tok, "/me/playlists?limit=50")).filter((p) => p && p.owner?.id === me.id);
+  const skipped = new Set();
+  let skippedLists = 0;
   for (const p of lists) {
-    for (const e of await all(tok, `/playlists/${p.id}/items?limit=100`)) { const t = track(e); if (t) add(t.album, e?.added_at, t.name); }
+    const items = await all(tok, `/playlists/${p.id}/items?limit=100`);
+    if (skipNames.has((p.name || "").trim().toLowerCase())) {
+      skippedLists++;
+      for (const e of items) { const i = imageOf(track(e)?.album); if (i) skipped.add(i); }
+      continue;
+    }
+    for (const e of items) { const t = track(e); if (t) add(t.album, e?.added_at, t.name); }
   }
-  return { albums: [...albums.values()], lists: lists.length };
+  return { albums: [...albums.values()], lists: lists.length - skippedLists, skippedLists, skipped };
 }
 
 // Albums become covers: editions of one album (the same image, look-alikes in curation.groups, or
@@ -170,8 +184,8 @@ function readOld() {
 
 // COVERS_FROM=albums.json skips Spotify and builds from saved albums, for testing.
 const tok = COVERS_FROM ? null : await token();
-const { albums, lists } = COVERS_FROM
-  ? { albums: JSON.parse(readFileSync(COVERS_FROM, "utf8")).map((a) => ({ ...a, songs: new Set(a.songs.map(norm)) })), lists: "offline" }
+const { albums, lists, skippedLists = 0, skipped = new Set() } = COVERS_FROM
+  ? { albums: JSON.parse(readFileSync(COVERS_FROM, "utf8")).map((a) => ({ ...a, songs: new Set(a.songs.map(norm)) })), lists: "offline", skipped: new Set((process.env.COVERS_SKIPPED || "").split(",").filter(Boolean)) }
   : await collect(tok);
 const old = readOld();
 const before = old.map((c) => c.id);
@@ -182,9 +196,12 @@ const auto = tok && fresh.length ? await soundtrackAlbums((p) => api(tok, p), fr
 for (const c of fresh) if (c.albumIds.some((i) => auto.has(i))) c.soundtrack = 1;
 setLeans(covers);
 // Nothing leaves the site by itself: a cover whose album dropped out of the sources (an old recent
-// play, a song taken off a playlist) stays with its last lean. Removals go in curation.exclude.
+// play, a song taken off a playlist) stays with its last lean. Removals go in curation.exclude;
+// covers found only in a skipped playlist go too.
 const seen = new Set(albums.map((a) => a.imageId)), exI = new Set(cur.exclude.imageIds);
-const kept = old.filter((c) => !seen.has(c.id) && !exI.has(c.id) && !(cur.groups.find((g) => g.includes(c.id)) || []).some((i) => seen.has(i)));
+const family = (id) => cur.groups.find((g) => g.includes(id)) || [id];
+const kept = old.filter((c) => !exI.has(c.id) && !family(c.id).some((i) => seen.has(i) || skipped.has(i)));
+const dropped = old.filter((c) => !exI.has(c.id) && !family(c.id).some((i) => seen.has(i)) && family(c.id).some((i) => skipped.has(i)));
 covers.push(...kept);
 setCaps(covers);
 if (covers.length < 0.8 * before.length) { console.log(`only ${covers.length} covers against ${before.length} before: not writing`); process.exit(1); }
@@ -195,4 +212,4 @@ const lines = [];
 for (let k = 0; k < covers.length; k += 4) lines.push(covers.slice(k, k + 4).map(fmt).join(", ") + ",");
 writeFileSync(OUT, HEAD + "window.COVERS = [\n" + lines.join("\n") + "\n];\n");
 const was = new Set(before), now = new Set(covers.map((c) => c.id));
-console.log(`own playlists ${lists}, albums ${albums.length}, covers ${covers.length} (${[...now].filter((i) => !was.has(i)).length} new, ${kept.length} kept from before, ${before.filter((i) => !now.has(i)).length} gone), soundtracks ${covers.filter((c) => c.soundtrack).length} (${fresh.filter((c) => c.soundtrack).length} new ones found by genre)`);
+console.log(`own playlists ${lists} (${skippedLists} skipped, ${dropped.length} covers found only there dropped), albums ${albums.length}, covers ${covers.length} (${[...now].filter((i) => !was.has(i)).length} new, ${kept.length} kept from before, ${before.filter((i) => !now.has(i)).length} gone), soundtracks ${covers.filter((c) => c.soundtrack).length} (${fresh.filter((c) => c.soundtrack).length} new ones found by genre)`);

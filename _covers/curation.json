@@ -1,5 +1,5 @@
 {
- "about": "Kept by hand, read by update.mjs each week. Covers listed in exclude never show, nor any edition of them: names are 'first artist|album name' in lower case without edition notes like (Deluxe), and a trailing * matches the start of the name. Nothing else is ever removed. Soundtrack covers only get 1x1 tiles: the ones listed here, titles and artists matching the rules below, and covers flagged before; a new album is also flagged when Deezer files it under Films/Games or Spotify tags its artist soundtrack or score. notImageIds unflags a cover. groups merges look-alike covers (the same art in another edition) into one.",
+ "about": "Kept by hand, read by update.mjs each week. Covers listed in exclude never show, nor any edition of them: names are 'first artist|album name' in lower case without edition notes like (Deluxe), and a trailing * matches the start of the name. Nothing else is ever removed. Own playlists named in skipPlaylists are not read, and covers found only in them go. Soundtrack covers only get 1x1 tiles: the ones listed here, titles and artists matching the rules below, and covers flagged before; a new album is also flagged when Deezer files it under Films/Games or Spotify tags its artist soundtrack or score. notImageIds unflags a cover. groups merges look-alike covers (the same art in another edition) into one.",
  "exclude": {
   "imageIds": [
    "006d9b44a69519b1f1a82b88",
@@ -721,5 +721,8 @@
    "c0214c64c422d07ed007ce43",
    "f40ba1b0f3def401c0179eb6"
   ]
+ ],
+ "skipPlaylists": [
+  "DO NOT UPDATE"
  ]
 }

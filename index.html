@@ -24,6 +24,9 @@
 <script defer src="js/hover.js"></script>
 <!-- Visit counts (GoatCounter: no cookies). Each button's data-goatcounter-click names its click. -->
 <script data-goatcounter="https://0danylo.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+<!-- GoatCounter reads #toggle-goatcounter (skip this browser's visits) only as the page loads, so
+     when it is added to the address of an open page, load the page again. -->
+<script>addEventListener("hashchange", () => { if (location.hash === "#toggle-goatcounter") location.reload(); });</script>
 </head>
 <body>
 <div id="field" aria-hidden="true"></div>
