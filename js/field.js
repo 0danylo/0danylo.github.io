@@ -41,6 +41,14 @@ function sizes() {
 let run = 0;
 const timers = new Set();
 const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
+// One fractal starts fading in at a time, at least about a second after the one before, however
+// many drawings finish together; slot() says how long to wait for its turn.
+let nextAt = 0;
+const slot = () => {
+  const now = performance.now(), at = Math.max(now, nextAt);
+  nextAt = at + rand(900, 1600);
+  return at - now;
+};
 
 async function spawn(r) {
   while (document.hidden) await new Promise((res) => document.addEventListener("visibilitychange", res, { once: true }));
@@ -50,15 +58,20 @@ async function spawn(r) {
   // turned by any angle; it's placed by the square its turned corners reach, of side e
   const turn = rand(0, 360), t = (turn * Math.PI) / 180;
   const e = Math.round(s * (Math.abs(Math.cos(t)) + Math.abs(Math.sin(t))));
-  const it = { s: e, ...place(e) };
-  live.add(it);
+  const it = { s: e };
 
   const dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(s * dpr);
   // settings unlike the fractals already showing come first (see drawRandom)
   const { rgba, settings } = await drawRandom(W, [...live].map((o) => o.settings).filter(Boolean));
-  if (r !== run) { live.delete(it); return; }
-  it.settings = settings;
+  if (r !== run) return;
+  if (!still) {
+    await new Promise((res) => later(res, slot()));
+    if (r !== run) return;
+  }
+  // placed when it shows, around the fractals showing then
+  Object.assign(it, place(e), { settings });
+  live.add(it);
 
   const cv = document.createElement("canvas");
   cv.width = cv.height = W;
@@ -95,6 +108,7 @@ function start() {
   stop();
   field.replaceChildren();
   const r = run, { count } = sizes();
+  nextAt = 0;
   for (let i = 0; i < count; i++) {
     if (still) spawn(r);
     else later(() => spawn(r), i * 650 + rand(0, 400));
