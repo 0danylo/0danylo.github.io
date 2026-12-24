@@ -54,21 +54,25 @@ function linkWithoutHref(a) {
 const preload = () => { for (const e of Object.values(effects)) if (e.preload) e.preload(); };
 if (canHover) addEventListener("pointermove", preload, { once: true, passive: true });
 // With a mouse, the buttons and the pointer fade out after a moment with no input, also while a
-// button is hovered or focused: its effect stays. Moving or clicking the mouse, scrolling or a key
-// brings them back.
+// button is hovered or focused: its effect stays. Moving or clicking the mouse or scrolling brings
+// both back. A key (Tab, Enter; not Ctrl, Shift, Alt or Cmd alone) brings the buttons back but
+// hides the pointer at once, until the mouse moves.
 // Moves that don't change the pointer's place are ignored: browsers send those when the page
 // changes under a still pointer.
 if (canHover) {
-  const IDLE_MS = 1500;
+  const IDLE_MS = 1500, body = document.body;
   let timer = 0, px = -1, py = -1;
   const wake = (e) => {
     if (e && e.type === "pointermove") {
       if (e.clientX === px && e.clientY === py) return;
       px = e.clientX; py = e.clientY;
     }
-    document.body.classList.remove("idle");
+    const key = e && e.type === "keydown";
+    if (key && ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    body.classList.remove("idle");
+    body.classList.toggle("nocursor", key);
     clearTimeout(timer);
-    timer = setTimeout(() => document.body.classList.add("idle"), IDLE_MS);
+    timer = setTimeout(() => body.classList.add("idle", "nocursor"), IDLE_MS);
   };
   for (const ev of ["pointermove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
   wake();
