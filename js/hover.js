@@ -53,6 +53,29 @@ function linkWithoutHref(a) {
 // Start loading what the effects need once the pointer moves or a button gets focus.
 const preload = () => { for (const e of Object.values(effects)) if (e.preload) e.preload(); };
 if (canHover) addEventListener("pointermove", preload, { once: true, passive: true });
+// With a mouse, the buttons and the pointer fade out after a moment with no input while no button
+// is hovered or focused; moving or clicking the mouse, scrolling or a key brings them back.
+// Moves that don't change the pointer's place are ignored: browsers send those when the page
+// changes under a still pointer.
+if (canHover) {
+  const IDLE_MS = 1500;
+  let timer = 0, px = -1, py = -1;
+  const wake = (e) => {
+    if (e && e.type === "pointermove") {
+      if (e.clientX === px && e.clientY === py) return;
+      px = e.clientX; py = e.clientY;
+    }
+    document.body.classList.remove("idle");
+    clearTimeout(timer);
+    timer = setTimeout(function rest() {
+      if (hub.current) timer = setTimeout(rest, IDLE_MS);   // a button is hovered or focused: check again later
+      else document.body.classList.add("idle");
+    }, IDLE_MS);
+  };
+  for (const ev of ["pointermove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
+  wake();
+}
+
 for (const a of links.querySelectorAll("a[data-show]")) {
   if (canHover) linkWithoutHref(a);
   a.addEventListener("mouseenter", () => show(a));
