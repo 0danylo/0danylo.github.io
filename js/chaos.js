@@ -87,28 +87,38 @@ function pickSides() {
   for (const [n, w] of SIDE_ODDS) if ((x -= w) < 0) return n;
   return 3;
 }
-function randomSettings() {
-  const rule = pick(["polygon", "restrict", "restrict"]);
-  const sides = pickSides();
-  const s = { rule, sides, mid: Math.random() < 0.2, center: Math.random() < 0.2, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
-  // A center shape to avoid, with either rule, one time in five: a circle about 30% of the
-  // time, else a polygon of 3, 4, 5, 6 or 8 sides, evenly (the explorer's random settings
-  // skip 7 and 9 to 12). Half the polygons stand like the outer shape; the others turn by any
-  // angle.
-  const hole = Math.random() < 0.2;
+// Random settings for a fractal. The hover's are as below; the background's (wide) spread
+// further: either rule evenly, the midpoints and the center as points more often, more holes,
+// longer and shorter jumps, and more blocked steps. sides, if given, is used as it is.
+function randomSettings(opts) {
+  const { wide = false, sides = pickSides() } = opts || {};
+  const rule = wide ? pick(["polygon", "restrict"]) : pick(["polygon", "restrict", "restrict"]);
+  const odds = wide ? 0.35 : 0.2;
+  const s = { rule, sides, mid: Math.random() < odds, center: Math.random() < odds, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
+  // A center shape to avoid, with either rule, one time in five (one in four wide): a circle
+  // about 30% of the time, else a polygon of 3, 4, 5, 6 or 8 sides, evenly (the explorer's
+  // random settings skip 7 and 9 to 12). Half the polygons stand like the outer shape; the
+  // others turn by any angle.
+  const hole = Math.random() < (wide ? 0.25 : 0.2);
   if (hole) {
     s.hole = pick([0, 0, 3, 4, 5, 6, 8]);
-    s.radius = R(0.05, 0.3);
+    s.radius = wide ? R(0.05, 0.4) : R(0.05, 0.3);
     if (s.hole && Math.random() < 0.5) s.holeAngle = Math.round(R(-180, 180));
   }
   // 9 to 12 corners blur into a flat ring at the jumps that suit fewer, so they jump less
   const many = sides > 8;
-  if (rule === "polygon") s.jump = hole ? (many ? R(1.5, 2.2) : R(1.7, 2.9)) : many ? R(1.3, 1.9) : R(1.4, 2.5);
+  if (rule === "polygon") {
+    s.jump = wide
+      ? hole ? (many ? R(1.4, 2.4) : R(1.5, 3.1)) : many ? R(1.2, 2.1) : R(1.25, 2.7)
+      : hole ? (many ? R(1.5, 2.2) : R(1.7, 2.9)) : many ? R(1.3, 1.9) : R(1.4, 2.5);
+  }
   if (rule === "restrict") {
-    s.blocked = [...new Set(Array.from({ length: Math.random() < 0.6 ? 1 : 2 }, () => pick([0, 1, -1, 2, -2, 3])))];
-    s.nsame = pick([1, 1, 1, 2, 2, 3]);
-    s.raw = s.nsame === 1 && Math.random() < 0.2;
-    s.jump = many ? R(1.4, 2.2) : R(1.5, 3);
+    const steps = wide ? [0, 1, -1, 2, -2, 3, -3, 4] : [0, 1, -1, 2, -2, 3];
+    const n = wide ? pick([1, 1, 1, 2, 2, 3]) : Math.random() < 0.6 ? 1 : 2;
+    s.blocked = [...new Set(Array.from({ length: n }, () => pick(steps)))];
+    s.nsame = wide ? pick([1, 1, 2, 2, 3, 4]) : pick([1, 1, 1, 2, 2, 3]);
+    s.raw = s.nsame === 1 && Math.random() < (wide ? 0.3 : 0.2);
+    s.jump = wide ? (many ? R(1.3, 2.4) : R(1.35, 3.2)) : many ? R(1.4, 2.2) : R(1.5, 3);
   }
   return s;
 }
@@ -135,15 +145,28 @@ function post(m) {
 const pointsFor = (W) => Math.min(2500000, Math.round(W * W * 2.2));
 const draw = (index, W) => post({ W, points: pointsFor(W), ...jobOf(presetState(PRESETS[index]), W) });
 
-// A random fractal, drawn whole: 12 random settings and a saved fractal last. The worker draws
-// the first that looks good, or the saved one if none does (pickStill in worker/live.js).
-function drawRandom(W) {
-  const G = 512;
-  const list = [...Array.from({ length: 12 }, randomSettings), presetState(pick(PRESETS))];
+// Near copies, for the background: the same rule, hole, midpoints, center and blocked steps, and
+// a jump within 0.5 (past the jump where its copies stop touching, a shape looks the same). Settings that differ in any of those are all as welcome, so the odds above
+// hold.
+const nearCopy = (a, b) => a.rule === b.rule && a.hole === b.hole && a.mid === b.mid && a.center === b.center &&
+  a.blocked.join() === b.blocked.join() && Math.abs(a.jump - b.jump) < 0.5;
+
+// A background fractal, drawn whole. The side count is picked first, by its odds, and all 20
+// random settings use it, so what shows follows those odds however often each count looks good.
+// Near copies of the fractals already showing (shown) go last; the worker draws the first that
+// looks good, or the saved fractal sent last if none does (pickStill in worker/live.js).
+// Resolves with the picture and the settings drawn.
+function drawRandom(W, shown = []) {
+  const G = 512, sides = pickSides();
+  const fresh = Array.from({ length: 20 }, () => randomSettings({ wide: true, sides }));
+  const copy = (s) => shown.some((o) => o.sides === s.sides && nearCopy(s, o));
+  const tries = [...fresh.filter((s) => !copy(s)), ...fresh.filter(copy)];
+  const same = PRESETS.map(presetState).filter((p) => p.sides === sides);
+  const list = [...tries, same.length ? pick(same) : presetState(pick(PRESETS))];
   return post({
     type: "pick", W, points: pointsFor(W),
     candidates: list.map((s) => ({ check: { ...jobOf(s, G), G, trim: 0.08, cx: G / 2, cy: G / 2 }, draw: jobOf(s, W) })),
-  });
+  }).then((r) => ({ ...r, settings: list[r.picked] }));
 }
 
 hub.chaos = { PRESETS, presetState, vertices, randomSettings, draw, drawRandom, workerUrl };
