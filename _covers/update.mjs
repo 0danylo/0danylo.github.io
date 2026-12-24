@@ -12,6 +12,8 @@ const CLIENT_ID = "b73bb6d645664a5c8648994b4b95a763";
 const here = (f) => new URL(f, import.meta.url);
 const OUT = here("../data/covers.js");
 const cur = JSON.parse(readFileSync(here("curation.json"), "utf8"));
+// covers shown from the site's own image file instead of Spotify's: Spotify image id -> path
+const own = cur.images || {};
 const { SPOTIFY_CLIENT_SECRET: SECRET, SPOTIFY_REFRESH_TOKEN: REFRESH, COVERS_FROM } = process.env;
 if (!COVERS_FROM && (!SECRET || !REFRESH)) { console.log("missing SPOTIFY_CLIENT_SECRET or SPOTIFY_REFRESH_TOKEN"); process.exit(1); }
 
@@ -119,7 +121,8 @@ function build(albums, shown, oldFlag) {
     if (m.some(excluded)) continue;
     const byImage = new Map();
     for (const a of m) byImage.set(a.imageId, (byImage.get(a.imageId) || 0) + a.count);
-    const id = [...byImage].sort((x, y) => shown.has(y[0]) - shown.has(x[0]) || y[1] - x[1] || (x[0] < y[0] ? -1 : 1))[0][0];
+    const pick = [...byImage].sort((x, y) => shown.has(y[0]) - shown.has(x[0]) || y[1] - x[1] || (x[0] < y[0] ? -1 : 1))[0][0];
+    const id = own[m.find((a) => own[a.imageId])?.imageId] || pick;
     const last = m.map((a) => a.last || "").sort().pop() || null;
     covers.push({
       id,
@@ -132,7 +135,7 @@ function build(albums, shown, oldFlag) {
       songs: sizeOf(m),
       unique: new Set(m.flatMap((a) => [...a.songs])).size,
       albumIds: m.map((a) => a.id),
-      isNew: !m.some((a) => shown.has(a.imageId)) && !notI.has(id),
+      isNew: !m.some((a) => shown.has(a.imageId) || shown.has(own[a.imageId])) && !notI.has(id),
     });
   }
   return covers.sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
@@ -150,6 +153,7 @@ const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, le
 // each week, so this file holds no play counts or dates. Racy covers and others removed on request are left out
 // (_covers/curation.json); edit that file, not this one.
 // Image URL: https://i.scdn.co/image/ab67616d0000 + size code (4851 = 64px, 1e02 = 300px, b273 = 640px) + id.
+// An id with a slash is the site's own image file instead (curation.json images).
 `;
 
 // How much each cover leans toward the big tiles: frequency (every time an album shows up, plus
@@ -184,7 +188,7 @@ function setCaps(list) {
 // soundtrack, songs, unique], whose leans are worked out the same way.
 function readOld() {
   const src = readFileSync(OUT, "utf8");
-  const now = [...src.matchAll(/\["([0-9a-f]{24})", (-?[\d.]+), ([134]), ([01])\]/g)].map((m) => ({ id: m[1], lean: +m[2], soundtrack: +m[4] }));
+  const now = [...src.matchAll(/\["([0-9a-f]{24}|[^"]*\/[^"]*)", (-?[\d.]+), ([134]), ([01])\]/g)].map((m) => ({ id: m[1], lean: +m[2], soundtrack: +m[4] }));
   if (now.length) return now;
   const was = [...src.matchAll(/\["([0-9a-f]{24})", (\d+), (?:"([0-9-]+)"|null), ([01]), (\d+), (\d+)\]/g)]
     .map((m) => ({ id: m[1], count: +m[2], date: m[3] || null, soundtrack: +m[4], songs: +m[5], unique: +m[6] }));
@@ -209,8 +213,9 @@ setLeans(covers);
 // play, a song taken off a playlist) stays with its last lean. Removals go in curation.exclude;
 // covers found only in a skipped playlist go too.
 const seen = new Set(albums.map((a) => a.imageId)), exI = new Set(cur.exclude.imageIds);
-const family = (id) => cur.groups.find((g) => g.includes(id)) || [id];
-const kept = old.filter((c) => !exI.has(c.id) && !family(c.id).some((i) => seen.has(i) || skipped.has(i)));
+const family = (id) => cur.groups.find((g) => g.includes(id)) || [id, ...Object.keys(own).filter((k) => own[k] === id)];
+const have = new Set(covers.map((c) => c.id));
+const kept = old.filter((c) => !exI.has(c.id) && !have.has(c.id) && !family(c.id).some((i) => seen.has(i) || skipped.has(i)));
 const dropped = old.filter((c) => !exI.has(c.id) && !family(c.id).some((i) => seen.has(i)) && family(c.id).some((i) => skipped.has(i)));
 covers.push(...kept);
 setCaps(covers);

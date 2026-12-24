@@ -6,8 +6,8 @@ const { burst, rand } = hub;
 // data/covers.js lists [image id, lean, most, soundtrack], worked out each week by _covers/update.mjs:
 // lean is how much a cover leans toward the big tiles (how often and how lately its album was
 // played), most the biggest tile it may get in cells across (soundtracks get 1). Each id is a
-// Spotify image at 64, 300 or 640 px.
-const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
+// Spotify image at 64, 300 or 640 px, or with a slash the site's own image file.
+const coverUrl = (id, px) => (id.includes("/") ? id : "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id);
 let covers = null;
 let tiles = null;   // the next cover layout, built and loading before it is needed
 

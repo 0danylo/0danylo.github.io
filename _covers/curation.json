@@ -1,5 +1,5 @@
 {
- "about": "Kept by hand, read by update.mjs each week. Covers listed in exclude never show, nor any edition of them: names are 'first artist|album name' in lower case without edition notes like (Deluxe), and a trailing * matches the start of the name. Nothing else is ever removed. Own playlists named in skipPlaylists are not read, and covers found only in them go. Soundtrack covers only get 1x1 tiles: the ones listed here, titles and artists matching the rules below, and covers flagged before; a new album is also flagged when Deezer files it under Films/Games or Spotify tags its artist soundtrack or score. notImageIds unflags a cover. groups merges look-alike covers (the same art in another edition) into one.",
+ "about": "Kept by hand, read by update.mjs each week. Covers listed in exclude never show, nor any edition of them: names are 'first artist|album name' in lower case without edition notes like (Deluxe), and a trailing * matches the start of the name. Nothing else is ever removed. Own playlists named in skipPlaylists are not read, and covers found only in them go. Soundtrack covers only get 1x1 tiles: the ones listed here, titles and artists matching the rules below, and covers flagged before; a new album is also flagged when Deezer files it under Films/Games or Spotify tags its artist soundtrack or score. notImageIds unflags a cover. groups merges look-alike covers (the same art in another edition) into one. images maps a Spotify image id to the site's own image file shown in its place (My Beautiful Dark Twisted Fantasy: the ballerina cover of the CDs sold in stores, scanned at the Cover Art Archive).",
  "exclude": {
   "imageIds": [
    "006d9b44a69519b1f1a82b88",
@@ -15,17 +15,16 @@
    "a3c79e5386569c298da415dc",
    "ccf59f7f26884668f286b3ef",
    "d106ecae087e3ab2f1d6f9ca",
-   "d9194aa18fa4c9362b47464f",
    "e31a279d267f3b3d8912e6f1",
    "e49c89a7fc51a391fdbda374",
    "f2a114af89412dc137f47eb5",
-   "f5b910ba28f8fc7572cb8018"
+   "f5b910ba28f8fc7572cb8018",
+   "6c3207ba7949291a8114b491"
   ],
   "albumIds": [
    "0GzBfwarPFhAdfLNHfgaRT",
    "0k7ALIqqds5oGFtpMsaHLK",
    "1boANaRfN0OSTEiQaEuFMd",
-   "20r762YmB5HeofjMCiPMLv",
    "2Rosrqy5gnHaKLrh2ctnVq",
    "34gb47C67XSiYXyIU2iW0L",
    "3H0eZ6hBIbIR0rZ0lN8xBi",
@@ -37,14 +36,14 @@
    "5ecy4dizEcyGzsQs1IUAyJ",
    "64XdBdXNdguPHzBg8bdk5A",
    "6zvd7ZNmBE4P1ikTJP6879",
-   "7CI3Xo1GH6aiU7GRlHz0bu"
+   "7CI3Xo1GH6aiU7GRlHz0bu",
+   "3VCwYQFMhuSzcuQ1B33TNZ"
   ],
   "names": [
    "aphex twin|windowlicker",
    "architecture in tokyo|summer paradise",
    "carpenter brut|blood machines",
    "cynthoni|smoke it to the butt",
-   "kanye west|my beautiful dark twisted fantasy",
    "kanye west|vultures 1",
    "l'impératrice|vanille fraise",
    "no/vox|alternative outro",
@@ -57,6 +56,7 @@
    "sinoia caves|the enchanter persuaded",
    "snoop dogg|doggystyle",
    "various artists|pulp fiction",
+   "vendredi sur mer|premiers émois",
    "viper the rapper|these rappers claim they hard*"
   ]
  },
@@ -740,5 +740,9 @@
  ],
  "skipPlaylists": [
   "DO NOT UPDATE"
- ]
+ ],
+ "images": {
+  "d9194aa18fa4c9362b47464f": "data/covers/mbdtf-retail.jpg",
+  "baf2a68126739ff553f2930a": "data/covers/mbdtf-retail.jpg"
+ }
 }
