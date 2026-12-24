@@ -169,5 +169,5 @@ function drawRandom(W, shown = []) {
   }).then((r) => ({ ...r, settings: list[r.picked] }));
 }
 
-hub.chaos = { PRESETS, presetState, vertices, randomSettings, draw, drawRandom, workerUrl };
+hub.chaos = { PRESETS, presetState, vertices, randomSettings, pickSides, draw, drawRandom, workerUrl };
 })();

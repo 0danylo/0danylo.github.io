@@ -2,13 +2,18 @@
 (() => {
 "use strict";
 const { burst, still } = hub;
-const { PRESETS, presetState, vertices, randomSettings, draw, workerUrl } = hub.chaos;
+const { PRESETS, presetState, vertices, randomSettings, pickSides, draw, workerUrl } = hub.chaos;
 // Chaos game: one random fractal at a random angle and zoom (1 to 100 times) over the whole
-// background, drawn live in its own worker so it can be seen building up. A new one each hover.
-// (Without OffscreenCanvas it's drawn in one go, unzoomed.)
+// background, drawn live in its own worker so it can be seen building up. A new one each hover,
+// unlike the one before. (Without OffscreenCanvas it's drawn in one go, unzoomed.)
 let whole = null;
 
-const TRIES = 12;
+const TRIES = 20;
+
+// The last hover's fractal: its number of corners and how much of the screen it left empty.
+// The next one has a different number of corners and, if one of its tries allows, a screen at
+// least 0.2 emptier or fuller, so two in a row don't look alike.
+let last = null;
 
 const EXPLORER = "https://0danylo.github.io/chaos-game/";
 
@@ -44,7 +49,15 @@ function showFractal(button) {
   cv.style.setProperty("--o", "1");
   burst.appendChild(cv);
 
-  const index = Math.floor(Math.random() * PRESETS.length);
+  // The number of corners is picked first, by its odds, but never the last hover's, and all the
+  // random settings use it. Else the counts that more often look good (3 and 4) show more than
+  // their odds. The saved fractal sent last has that many corners too if one does.
+  let sides;
+  do sides = pickSides(); while (last && sides === last.sides);
+  const all = PRESETS.map((p, i) => i), cornersOf = (i) => presetState(PRESETS[i]).sides;
+  const same = all.filter((i) => cornersOf(i) === sides), other = all.filter((i) => !last || cornersOf(i) !== last.sides);
+  const from = same.length ? same : other.length ? other : all;
+  const index = from[Math.floor(Math.random() * from.length)];
   // laid out in a G x G square; the worker zooms it in until it covers the screen with no empty sides
   // Turned by a random angle about the center, and shrunk so the turned square still fits.
   const G = 512;
@@ -62,9 +75,9 @@ function showFractal(button) {
     };
   };
   // random settings first, a saved fractal last in case none of them looks good
-  const sets = [...Array.from({ length: TRIES }, randomSettings), presetState(PRESETS[index])];
+  const sets = [...Array.from({ length: TRIES }, () => randomSettings({ sides })), presetState(PRESETS[index])];
   const candidates = sets.map(jobFor);
-  const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates };
+  const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates, avoid: last && last.empty != null ? last.empty : -1 };
   let w = null;
   if (cv.transferControlToOffscreen) {
     const off = cv.transferControlToOffscreen();
@@ -73,6 +86,7 @@ function showFractal(button) {
     // opens the explorer on that
     w.onmessage = (e) => {
       const k = e.data.picked;
+      if (whole && whole.w === w && sets[k]) last = { sides: sets[k].sides, empty: e.data.empty };
       if (hub.settingLinks && button && whole && whole.w === w && sets[k]) hub.setLink(button, linkFor(sets[k], candidates[k].seed, turn, G, e.data.look));
     };
     w.postMessage({ ...job, canvas: off }, [off]);
@@ -91,6 +105,7 @@ function showFractal(button) {
     });
   }
   whole = { w, cv, button };
+  if (!w) last = { sides: cornersOf(index), empty: null };
   if (hub.settingLinks && button && !w) hub.setLink(button, linkFor(sets[sets.length - 1], candidates[candidates.length - 1].seed, turn, G, null));
   cv.getBoundingClientRect();
   cv.classList.add("on");
