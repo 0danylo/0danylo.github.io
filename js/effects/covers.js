@@ -64,11 +64,18 @@ function withLean(list) {
     return [m, Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length || 1)) || 1];
   };
   const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
-  return list.map((c, i) => ({
+  const out = list.map((c, i) => ({
     id: c[0],
     soundtrack: c[3] === 1,
     lean: (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2,
   }));
+  // the biggest tile each cover may get, in cells across: the bottom quarter by lean stays 1 x 1,
+  // the next quarter stops at 3 x 3, and soundtracks stay 1 x 1
+  out.slice().sort((a, b) => a.lean - b.lean).forEach((c, i, all) => {
+    const r = i / all.length;
+    c.most = c.soundtrack || r < 0.25 ? 1 : r < 0.5 ? 3 : 4;
+  });
+  return out;
 }
 
 // Every cover has the same chance, and none repeats on one screen.
@@ -91,10 +98,13 @@ function buildTiles() {
   const order = sample(covers, spots.length)
     .map((c) => ({ ...c, key: c.lean + 0.8 * gumbel() }))
     .sort((a, b) => b.key - a.key);
-  // soundtracks skip the bigger tiles and wait for the smallest ones
-  const small = spots[spots.length - 1].s, big = spots.filter((t) => t.s > small).length;
-  const first = new Set(order.filter((c) => !c.soundtrack).slice(0, big));
-  const ids = [...first, ...order.filter((c) => !first.has(c))].map((c) => c.id);
+  // each tile, biggest first, goes to the highest-scoring cover allowed that size (see withLean)
+  const cell = spots[spots.length - 1].s, ids = [];
+  for (const t of spots) {
+    if (!order.length) break;
+    const k = Math.round(t.s / cell), j = order.findIndex((c) => c.most >= k);
+    ids.push(order.splice(Math.max(0, j), 1)[0].id);
+  }
   const box = document.createElement("div");
   box.className = "tiles";
   const dpr = Math.min(2, devicePixelRatio || 1);
