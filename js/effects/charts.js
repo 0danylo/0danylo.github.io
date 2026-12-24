@@ -97,8 +97,8 @@ function showCharts() {
   for (let y = oy; y <= vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
   for (let x = ox; x <= vw; x += gap) svgEl("line", { class: "grid", x1: x + 0.5, x2: x + 0.5, y1: 0, y2: vh }, svg);
 
-  // each graph draws itself in 1.5 s, starting 0.2 s after the one before
-  const DRAW = 1.5;
+  // each graph draws itself in 1.2 s, starting 0.15 s after the one before
+  const DRAW = 1.2;
   // Four graphs, one in each style, with four different shapes, in a random order, so any
   // style can have any shape and any place. The first spans the whole page; the other three
   // share it in bands.
@@ -118,7 +118,7 @@ function showCharts() {
     const vals = walk(n, style === "step", shape);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
-    const delay = k * 0.2;
+    const delay = k * 0.15;
     // where along the line each point sits, so dots appear as the line reaches them
     const along = [0];
     for (let i = 1; i < pts.length; i++) {
