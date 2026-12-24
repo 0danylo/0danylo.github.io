@@ -91,11 +91,16 @@ function showCharts() {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "fade charts");
   svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
-  // square grid, centered on the screen
-  const gap = Math.max(56, Math.round(vh / 11));
-  const ox = Math.round((vw % gap) / 2), oy = Math.round((vh % gap) / 2);
-  for (let y = oy; y <= vh; y += gap) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: y + 0.5, y2: y + 0.5 }, svg);
-  for (let x = ox; x <= vw; x += gap) svgEl("line", { class: "grid", x1: x + 0.5, x2: x + 0.5, y1: 0, y2: vh }, svg);
+  // Grid centered on the screen, its cells 5% wider than tall, since equal ones look tall.
+  // Worked out in device pixels, so each line covers whole pixels and all look equally thick
+  // at any display scaling.
+  const dpr = devicePixelRatio || 1, W = Math.round(vw * dpr), H = Math.round(vh * dpr);
+  const gy = Math.round(Math.max(56, vh / 11) * dpr), gx = Math.round(gy * 1.05);
+  const lw = Math.max(1, Math.round(dpr)), ox = Math.floor((W % gx) / 2), oy = Math.floor((H % gy) / 2);
+  const at = (p) => (p + lw / 2) / dpr;
+  svg.style.setProperty("--gw", lw / dpr + "px");
+  for (let y = oy; y + lw <= H; y += gy) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: at(y), y2: at(y) }, svg);
+  for (let x = ox; x + lw <= W; x += gx) svgEl("line", { class: "grid", x1: at(x), x2: at(x), y1: 0, y2: vh }, svg);
 
   // each graph draws itself in 1.2 s, starting 0.15 s after the one before
   const DRAW = 1.2;

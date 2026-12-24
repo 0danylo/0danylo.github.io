@@ -1,6 +1,6 @@
 /* Charted: made-up graphs draw themselves across the screen, left to right. */
-#burst svg.charts { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
-#burst .charts .grid { stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; shape-rendering: crispEdges; }
+#burst svg.charts { left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+#burst .charts .grid { stroke: rgba(255, 255, 255, 0.08); stroke-width: var(--gw, 1px); shape-rendering: crispEdges; }
 #burst .charts path {
   fill: none;
   stroke: var(--c, #338ced);
