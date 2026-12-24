@@ -155,8 +155,8 @@ const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, le
 // How much each cover leans toward the big tiles: frequency (every time an album shows up, plus
 // one more for each different song of it) and recency count the same, and together lean about as
 // much as frequency alone would. A release of more than one song leans up to SHARE more, by the
-// part of it heard: all 2 of 2 songs leans more than 7 of 9. Covers with no date count as average
-// recency.
+// part of it heard past the first song: 1 of any adds nothing, 2 of 2 adds it all, 7 of 9 three
+// quarters. Covers with no date count as average recency.
 const SHARE = 1;
 function setLeans(list, now = Date.now()) {
   const freq = list.map((c) => Math.log(c.count + (c.unique || 0) || 1));
@@ -168,7 +168,7 @@ function setLeans(list, now = Date.now()) {
   };
   const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
   list.forEach((c, i) => {
-    c.lean = (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c.songs > 1 ? SHARE * Math.min(1, (c.unique || 0) / c.songs) : 0);
+    c.lean = (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c.songs > 1 ? SHARE * Math.min(1, Math.max(0, (c.unique || 0) - 1) / (c.songs - 1)) : 0);
   });
 }
 // The biggest tile each cover may get, in cells across: the bottom quarter by lean stays 1 x 1,
