@@ -1,8 +1,8 @@
 // Chaos game engine, shared by the fading fractals and the hovers. Same rules as the explorer at
 // /chaos-game/optimized/web/. Change it with care: several effects use it.
 "use strict";
-// How long the hovers take to build up, in ms, however many points they have: by t ms they
-// have drawn (t / BUILD)^1.5 of their points, so they start sparse (live.js, solids.js)
+// How long the hovers take to build up, in ms, however many points they have (live.js,
+// solids.js). The 3D one has drawn (t / BUILD)^1.5 of its points by t ms, so it starts sparse.
 const BUILD = 1500;
 const builtBy = (t) => Math.min(1, t / BUILD) ** 1.5;
 
