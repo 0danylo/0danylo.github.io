@@ -127,13 +127,21 @@ function build(albums, shown, oldFlag) {
       date: last ? last.slice(0, 10) : null,
       // a soundtrack by hand or by rule, or flagged before (also by soundtrack.mjs); notImageIds unflags
       soundtrack: !notI.has(id) && m.some((a) => stI.has(a.imageId) || stA.has(a.id) || stTitle.test(a.name) || a.artists.some((x) => stArtists.has(x)) || oldFlag.get(a.imageId)) ? 1 : 0,
-      songs: Math.max(...m.map((a) => a.tracks)),
+      // the release's size: its smallest edition that holds every song heard, so a single with the
+      // album's art doesn't pass for the album, and never fewer than the songs heard
+      songs: sizeOf(m),
       unique: new Set(m.flatMap((a) => [...a.songs])).size,
       albumIds: m.map((a) => a.id),
       isNew: !m.some((a) => shown.has(a.imageId)) && !notI.has(id),
     });
   }
   return covers.sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
+}
+
+function sizeOf(m) {
+  const heard = new Set(m.flatMap((a) => [...a.songs])).size;
+  const fits = m.map((a) => a.tracks).filter((t) => t >= heard && t > 0);
+  return fits.length ? Math.min(...fits) : heard;
 }
 
 const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, lean, most, soundtrack]. Lean is how much the
@@ -146,9 +154,10 @@ const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, le
 
 // How much each cover leans toward the big tiles: frequency (every time an album shows up, plus
 // one more for each different song of it) and recency count the same, and together lean about as
-// much as frequency alone would; albums with more than one song lean MULTI more. Covers with no
-// date count as average recency.
-const MULTI = 0.5;
+// much as frequency alone would. A release of more than one song leans up to SHARE more, by the
+// part of it heard: all 2 of 2 songs leans more than 7 of 9. Covers with no date count as average
+// recency.
+const SHARE = 1;
 function setLeans(list, now = Date.now()) {
   const freq = list.map((c) => Math.log(c.count + (c.unique || 0) || 1));
   const rec = list.map((c) => (c.date ? -Math.log1p(Math.max(0, now - Date.parse(c.date)) / 864e5 / 30) : null));
@@ -159,7 +168,7 @@ function setLeans(list, now = Date.now()) {
   };
   const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
   list.forEach((c, i) => {
-    c.lean = (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c.songs > 1 ? MULTI : 0);
+    c.lean = (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c.songs > 1 ? SHARE * Math.min(1, (c.unique || 0) / c.songs) : 0);
   });
 }
 // The biggest tile each cover may get, in cells across: the bottom quarter by lean stays 1 x 1,
