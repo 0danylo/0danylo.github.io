@@ -93,11 +93,14 @@ function build(albums, shown, oldFlag) {
   albums.forEach((a, i) => { const r = find(i); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(a); });
 
   const exI = new Set(cur.exclude.imageIds), exA = new Set(cur.exclude.albumIds);
+  // any edition of an excluded album stays out too: "first artist|name", a trailing * matching the start
+  const exN = (cur.exclude.names || []).map((n) => (n.endsWith("*") ? (k) => k.startsWith(n.slice(0, -1)) : (k) => k === n));
+  const excluded = (a) => exI.has(a.imageId) || exA.has(a.id) || exN.some((f) => f((a.artists[0] || "").toLowerCase() + "|" + norm(a.name)));
   const stI = new Set(cur.soundtrack.imageIds), stA = new Set(cur.soundtrack.albumIds), stTitle = new RegExp(cur.soundtrack.titleRegex, "i"), stArtists = new Set(cur.soundtrack.artists);
   const notI = new Set(cur.soundtrack.notImageIds || []);
   const covers = [];
   for (const m of sets.values()) {
-    if (m.some((a) => exI.has(a.imageId) || exA.has(a.id))) continue;
+    if (m.some(excluded)) continue;
     const byImage = new Map();
     for (const a of m) byImage.set(a.imageId, (byImage.get(a.imageId) || 0) + a.count);
     const id = [...byImage].sort((x, y) => shown.has(y[0]) - shown.has(x[0]) || y[1] - x[1] || (x[0] < y[0] ? -1 : 1))[0][0];
