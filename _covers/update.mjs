@@ -1,5 +1,5 @@
 // Rebuilds data/covers.js, the album covers of the Spotify tools hover, from the owner's Spotify
-// account: top tracks, saved albums, own playlists and recent plays. Run each week by
+// account: top tracks, liked songs, saved albums, own playlists and recent plays. Run each week by
 // .github/workflows/covers.yml with two secrets: SPOTIFY_CLIENT_SECRET (the app's) and
 // SPOTIFY_REFRESH_TOKEN (a read-only login). Choices made by hand live in curation.json. The site
 // gets only each cover's lean and size limit, never play counts or dates.
@@ -67,6 +67,7 @@ async function collect(tok) {
   for (const range of ["long_term", "medium_term", "short_term"]) {
     for (const t of (await api(tok, `/me/top/tracks?time_range=${range}&limit=50`)).items) add(track(t)?.album, null, track(t)?.name);
   }
+  for (const e of await all(tok, "/me/tracks?limit=50")) { const t = track(e); if (t) add(t.album, e?.added_at, t.name); }   // liked songs
   for (const s of await all(tok, "/me/albums?limit=50")) add(s?.album, s?.added_at, null);
   for (const p of (await api(tok, "/me/player/recently-played?limit=50")).items) add(track(p)?.album, p?.played_at, track(p)?.name);
   // own playlists, but not those named in curation.skipPlaylists: their albums are noted (skipped)
