@@ -1,0 +1,39 @@
+# Rebuilds data/covers.js (the Spotify tools hover's covers) from the owner's Spotify account each
+# week, commits it when it changed, and asks GitHub Pages to rebuild the site.
+name: Update Spotify covers
+
+on:
+  schedule:
+    - cron: "23 9 * * 1"   # Mondays, 09:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: covers
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node _covers/update.mjs
+        env:
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+      - name: Commit and publish if the covers changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- data/covers.js; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Spotify covers" -- data/covers.js
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent || echo "pages build request failed; the push may still trigger one"

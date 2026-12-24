@@ -135,23 +135,31 @@ function showCovers(from) {
   }
   if (!tiles) return;
   tiles.shown = true;
-  // fade in as a ripple from the hovered button
+  // fade in as a ripple from the hovered button; a cover still loading waits for its image and
+  // then fades in from there, rather than popping in halfway through or after its fade
   const r = from.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const far = Math.hypot(innerWidth, innerHeight);
-  for (const img of tiles.box.children) {
-    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy);
-    img.style.setProperty("--d", (d / far).toFixed(3) + "s");
-    img.classList.add("on");
+  const box = tiles.box, start = performance.now();
+  for (const img of box.children) {
+    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy) / far;
+    img.style.setProperty("--d", d.toFixed(3) + "s");
+    if (img.complete && img.naturalWidth) { img.classList.add("on"); continue; }
+    img.decode().catch(() => {}).then(() => {
+      if (!tiles || tiles.box !== box || !tiles.shown || !img.naturalWidth) return;
+      img.style.setProperty("--d", Math.max(0, d - (performance.now() - start) / 1000).toFixed(3) + "s");
+      img.classList.add("on");
+    });
   }
 }
 
-// after the fade, swap in a fresh sample of covers for next time
+// start loading a fresh sample of covers for next time right away; the old ones go after their fade
 function hideCovers() {
   if (tiles && tiles.shown) {
     const old = tiles;
     tiles = null;
-    setTimeout(() => { old.box.remove(); if (!tiles) buildTiles(); }, 850);
+    buildTiles();
+    setTimeout(() => old.box.remove(), 850);
   }
 }
 
