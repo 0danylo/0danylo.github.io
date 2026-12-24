@@ -131,13 +131,11 @@ function randomSettings() {
 // Points add up; ones at the back count for 60% of ones at the front.
 const SOLID_VS = `attribute vec3 p;
 uniform mat4 mvp, mv;
-uniform vec2 shift;
 uniform float dist, rad, gain;
 varying float w;
 void main() {
 vec4 q = vec4(p * 2.0 - 1.0, 1.0);
 gl_Position = mvp * q;
-gl_Position.xy += shift * gl_Position.w;
 gl_PointSize = 1.0;
 float t = clamp((-(mv * q).z - (dist - rad)) / (2.0 * rad), 0.0, 1.0);
 w = gain * (1.0 - 0.4 * t);
@@ -168,7 +166,7 @@ function stopSolid(now) {
 // pull the shape off center. The shape is a little taller than the screen, so it runs off the
 // top and bottom. Turn about the vertical axis, tilt toward the viewer, step back, then
 // perspective (columns of 4, as WebGL takes them).
-function camera(vw, vh, rad, pitch) {
+function camera(vw, vh, rad, pitch, lift = 0) {
   const tan = Math.tan(6 * Math.PI / 180);
   const across = Math.min(1.15 * vh, 0.95 * vw);
   const dist = Math.max(1.5 * rad, rad * vh / (tan * across));
@@ -179,7 +177,7 @@ function camera(vw, vh, rad, pitch) {
     dist,
     at(yaw) {
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const mv = [cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, 0, -dist, 1];
+      const mv = [cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, lift, -dist, 1];
       const mvp = [];
       for (let c = 0; c < 16; c += 4) mvp.push(fx * mv[c], fy * mv[c + 1], A * mv[c + 2] + B * mv[c + 3], -mv[c + 2]);
       return { mv, mvp };
@@ -191,7 +189,7 @@ function camera(vw, vh, rad, pitch) {
 // brightest 1% of lit 8 x 8 px blocks starts, as the 2D hover does. The gain puts that level at
 // 55% of white. Each point has to add at least 0.04 to show in the 8-bit picture, so where the
 // gain would come out lower, fewer points are drawn instead.
-function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points, shift) {
+function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points) {
   const N = 120000, B = 8, cw = Math.ceil(vw / B), ch = Math.ceil(vh / B), cells = new Float64Array(cw * ch);
   const { mv } = cam.at(yaw), f = 1 / set.jump, tan = Math.tan(6 * Math.PI / 180);
   let x = verts[0], y = verts[1], z = verts[2], last = 0;
@@ -201,7 +199,7 @@ function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points, shift) {
     x += (verts[3 * j] - x) * f; y += (verts[3 * j + 1] - y) * f; z += (verts[3 * j + 2] - z) * f;
     if (i < 0) continue;
     const ex = mv[0] * x + mv[4] * y + mv[8] * z, ey = mv[1] * x + mv[5] * y + mv[9] * z, ez = mv[2] * x + mv[6] * y + mv[10] * z + mv[14];
-    const sx = (ex / (-ez * tan) * vh / vw + shift[0] + 1) / 2 * vw, sy = (1 - ey / (-ez * tan) - shift[1]) / 2 * vh;
+    const sx = (ex / (-ez * tan) * vh / vw + 1) / 2 * vw, sy = (1 - ey / (-ez * tan)) / 2 * vh;
     if (sx < 0 || sy < 0 || sx >= vw || sy >= vh) continue;
     const t = Math.min(1, Math.max(0, (-ez - (cam.dist - rad)) / (2 * rad)));
     cells[((sy / B) | 0) * cw + ((sx / B) | 0)] += 1 - 0.4 * t;
@@ -225,9 +223,7 @@ function randomTurn() {
   ];
 }
 
-// The solid's points turned by Q, with the middle (where its corners average out) at the center
-// of the screen, so every shape sits centered and turns in place. (Centering a tetrahedron by
-// its top and bottom corners instead left its middle up to 5% of the screen high or low.)
+// The solid's points turned by Q, moved so it spins about where its corners average out.
 function placed(v, Q) {
   const t = v.map((p) => Q.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]));
   const mid = [0, 1, 2].map((k) => t.reduce((s, p) => s + p[k], 0) / t.length);
@@ -267,27 +263,26 @@ function showSolid(button) {
   const u = (n) => gl.getUniformLocation(prog, n);
 
   const set = hub.effects.solids.settings || randomSettings(), sh = shapeOf(set);
-  // tipped to a random orientation, so it doesn't always stand the same way up
-  const Q = randomTurn(), { pts } = placed(sh.v, Q);
+  // Tipped to a random orientation, so it doesn't always stand the same way up. A tetrahedron
+  // stands flat on a face, tip up, and spins about the line through its tip: turned any other
+  // way its outline leans to one side and it can't both spin in place and look centered.
+  const Q = set.shape === "tetrahedron" ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : randomTurn(), { pts } = placed(sh.v, Q);
   const R = Math.max(...pts.flat().map(Math.abs));
   const verts = Float64Array.from(pts.flat().map((x) => x / R));
   const rad = Math.max(...pts.map((q) => Math.hypot(...q))) / R;
-  const pitch = rand(0.25, 0.55), cam = camera(vw, vh, rad, pitch);
+  // Raised or lowered so its top and bottom, as the camera sees them over a whole turn, sit the
+  // same distance from the middle of the screen. The camera looks down at it, so for the
+  // tetrahedron that is a little above the middle of its height; the others need no change.
+  const pitch = rand(0.25, 0.55), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  let top = -Infinity, bottom = Infinity;
+  for (let i = 0; i < verts.length; i += 3) {
+    const y = cp * verts[i + 1], r = sp * Math.hypot(verts[i], verts[i + 2]);
+    top = Math.max(top, y + r); bottom = Math.min(bottom, y - r);
+  }
+  const cam = camera(vw, vh, rad, pitch, -(top + bottom) / 2);
   let yaw = Math.random() * 2 * Math.PI, last = 0, count = 0, drawn = -1;
   const turn = Math.random() < 0.5 ? -0.12 : 0.12;
-  // The picture moves so the box round the shape's outline sits in the middle of the screen. A
-  // tetrahedron's middle and the middle of its outline differ, and they change as it turns, so
-  // turning about its middle alone left it looking off center, a corner running off the screen.
-  const shiftAt = (mvp) => {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < verts.length; i += 3) {
-      const x = verts[i], y = verts[i + 1], z = verts[i + 2], w = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
-      const sx = (mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / w, sy = (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / w;
-      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-    }
-    return [-(x0 + x1) / 2, -(y0 + y1) / 2];
-  };
-  const { gain, points } = brightness(sh, set, verts, cam, yaw, rad, vw, vh, Math.min(3000000, Math.round(vw * vh * 1.6)), shiftAt(cam.at(yaw).mvp));
+  const { gain, points } = brightness(sh, set, verts, cam, yaw, rad, vw, vh, Math.min(3000000, Math.round(vw * vh * 1.6)));
   hub.effects.solids.last = { ...set, gain, points };
 
   const buf = gl.createBuffer();
@@ -329,7 +324,6 @@ function showSolid(button) {
     const { mv, mvp } = cam.at(yaw);
     gl.uniformMatrix4fv(u("mvp"), false, mvp);
     gl.uniformMatrix4fv(u("mv"), false, mv);
-    gl.uniform2fv(u("shift"), shiftAt(mvp));
     gl.uniform1f(u("dist"), cam.dist);
     gl.uniform1f(u("rad"), rad);
     gl.uniform1f(u("gain"), gain);
