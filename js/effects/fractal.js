@@ -41,11 +41,12 @@ function stopFractal(now) {
   later(getReady);
 }
 
-// The next hover's fractal is got ready ahead (prepare), as soon as the mouse first moves and
-// again once each hover's settings are known, so a hover only has to start drawing it. Picking
-// settings that look good takes from a tenth of a second to a second.
+// The next hover's fractal is got ready ahead (prepare), soon after the page loads (with a
+// mouse) and again as soon as each hover's settings are known, so a hover only has to start
+// drawing it. Picking settings that look good takes from a tenth of a second to a second.
 let ready = null;
-const later = (fn) => setTimeout(fn, 200);
+const later = (fn) => setTimeout(fn, 0);
+if (hub.canHover) setTimeout(getReady, 300);
 function getReady() {
   if (!ready && !(whole && !whole.pick && whole.w)) ready = prepare();
 }

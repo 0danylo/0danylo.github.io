@@ -312,13 +312,12 @@ function live(m) {
   let L = Math.max(1, lit), hi = w * h;
   if (!lit || hit(hi) <= lit) L = hi;
   for (let i = 0; i < 50 && hi - L > 1; i++) { const mid = (L + hi) / 2; if (hit(mid) < lit) L = mid; else hi = mid; }
-  // It builds up over BUILD ms (engine.js): by u = t / BUILD, enough points to light 95% u of
-  // those pixels, so sparse pictures fill in as slowly as dense ones, but no more than this
-  // machine draws in 60% of that time (the rest goes on shading). The rest of the points come
-  // after at the same speed, which only smooths the finished picture. A frame draws for at
-  // most about 20 ms.
-  const covered = (u) => -L * Math.log(1 - 0.95 * Math.min(1, u)) / share;
-  const shown = Math.min(total, rate * BUILD * 0.6), ends = Math.min(shown, covered(1));
+  // It builds up as it did when each frame drew 8% more than the one before, but by the clock
+  // and in step with the picture: the points on screen grow a thousandfold over BUILD ms
+  // (engine.js), to 4 for each pixel the picture lights, so one lighting few pixels fills in as
+  // slowly as one lighting many. Then the rest come as fast as this machine draws them, which
+  // only smooths the picture. A frame draws for at most about 20 ms.
+  const grow = Math.log(1000) / BUILD, grown = (t) => ((4 * L) / share) * Math.expm1(grow * t) / 999;
   let done = 0, t0 = 0;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's
@@ -334,8 +333,7 @@ function live(m) {
   const frame = () => {
     const now = performance.now();
     if (!t0) t0 = now;
-    const el = now - t0;
-    const want = m.still ? total : Math.min(total, Math.round(el < BUILD ? Math.min(shown * builtBy(el), covered(el / BUILD)) : ends + (el - BUILD) * rate * 0.6));
+    const want = m.still ? total : Math.min(total, Math.round(grown(now - t0)));
     const k = Math.min(Math.max(0, want - done), m.still ? total : Math.ceil(rate * 20));
     const max = k ? run(k, count, w, h) : 0;
     done += k;
