@@ -71,7 +71,7 @@ nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 nav b { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
 /* with a mouse, after a moment with no input and no button hovered (js/hover.js) */
 body.idle nav { opacity: 0; transition-duration: 0.8s; }
-body.idle, body.idle * { cursor: none !important; }
+body.nocursor, body.nocursor * { cursor: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   #field canvas, #field, #burst .fade, #burst .fade.on, nav { transition: none !important; }
