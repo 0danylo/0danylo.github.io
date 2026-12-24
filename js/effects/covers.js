@@ -9,6 +9,7 @@ const { burst, rand } = hub;
 // Spotify image at 64, 300 or 640 px, or with a slash the site's own image file.
 const coverUrl = (id, px) => (id.includes("/") ? id : "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id);
 let covers = null;
+let nudge = 0;      // each hover moves every lean by a random amount up to this, either way
 let tiles = null;   // the next cover layout, built and loading before it is needed
 
 function loadCoverList() {
@@ -18,6 +19,10 @@ function loadCoverList() {
   el.src = "data/covers.js";
   el.onload = () => {
     covers = (window.COVERS || []).map((c) => ({ id: c[0], lean: c[1], most: c[2] }));
+    // half the spread of the leans (their standard deviation), so chance only reorders covers
+    // whose leans are close
+    const n = covers.length || 1, mean = covers.reduce((s, c) => s + c.lean, 0) / n;
+    nudge = 0.5 * Math.sqrt(covers.reduce((s, c) => s + (c.lean - mean) ** 2, 0) / n);
     buildTiles();
     // reached by Tab before the list arrived: show it now if that button still has focus
     if (hub.current && hub.current.dataset.show === "covers") showCovers(hub.current);
@@ -68,9 +73,8 @@ function buildTiles() {
   const vw = innerWidth, vh = innerHeight;
   // biggest tiles first; the covers that show up most often lean toward them
   const spots = layout(vw, vh).sort((a, b) => b.s - a.s);
-  const gumbel = () => -Math.log(-Math.log(Math.random() || 1e-9));
   const order = sample(covers, spots.length)
-    .map((c) => ({ ...c, key: c.lean + 0.8 * gumbel() }))
+    .map((c) => ({ ...c, key: c.lean + rand(-nudge, nudge) }))
     .sort((a, b) => b.key - a.key);
   // each tile, biggest first, goes to the highest-scoring cover allowed that size
   const cell = spots[spots.length - 1].s, ids = [];
