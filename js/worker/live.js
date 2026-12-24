@@ -234,12 +234,12 @@ function choose(m, w, h) {
 
 // The fading fractals: the first of the page's random settings that looks good, or the saved
 // fractal it sends last, drawn whole into a square. Each is checked as the hover checks them,
-// on a 720 px square.
+// on a 720 px square. The reply says which was drawn (picked).
 function pickStill(m) {
   const list = m.candidates;
   let k = list.length - 1;
   for (let i = 0; i < list.length - 1; i++) if (looksGood(cover(list[i].check, 720, 720, true))) { k = i; break; }
-  still({ ...list[k].draw, id: m.id, W: m.W, points: m.points });
+  still({ ...list[k].draw, id: m.id, W: m.W, points: m.points, picked: k });
 }
 
 // Where the brightest 1% of the lit cells starts. Counted between whole numbers too, so it

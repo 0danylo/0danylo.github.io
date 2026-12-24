@@ -55,8 +55,10 @@ async function spawn(r) {
 
   const dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(s * dpr);
-  const { rgba } = await drawRandom(W);
+  // settings unlike the fractals already showing come first (see drawRandom)
+  const { rgba, settings } = await drawRandom(W, [...live].map((o) => o.settings).filter(Boolean));
   if (r !== run) { live.delete(it); return; }
+  it.settings = settings;
 
   const cv = document.createElement("canvas");
   cv.width = cv.height = W;

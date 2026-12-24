@@ -142,5 +142,5 @@ function still(m) {
   const out = new Uint8ClampedArray(W * W * 4);
   for (let o = 0; o < out.length; o += 4) out[o] = out[o + 1] = out[o + 2] = 255;
   if (max) shade(count, max, out);
-  postMessage({ id: m.id, W, rgba: out.buffer }, [out.buffer]);
+  postMessage({ id: m.id, W, rgba: out.buffer, picked: m.picked }, [out.buffer]);
 }
