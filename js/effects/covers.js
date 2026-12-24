@@ -3,11 +3,10 @@
 "use strict";
 const { burst, rand } = hub;
 // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
-// data/covers.js lists [image id, count, date, soundtrack, songs, unique]: the count is how many times the
-// album shows up across top tracks, saved albums, playlists and recent plays, unique how many different
-// songs of it do; the date is the newest playlist
-// add, album save or play (none for albums only in top tracks); soundtracks are marked 1 and only get the
-// smallest tiles; songs is how many tracks the release has. Each id is a Spotify image at 64, 300 or 640 px.
+// data/covers.js lists [image id, lean, most, soundtrack], worked out each week by _covers/update.mjs:
+// lean is how much a cover leans toward the big tiles (how often and how lately its album was
+// played), most the biggest tile it may get in cells across (soundtracks get 1). Each id is a
+// Spotify image at 64, 300 or 640 px.
 const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
 let covers = null;
 let tiles = null;   // the next cover layout, built and loading before it is needed
@@ -18,7 +17,7 @@ function loadCoverList() {
   const el = document.createElement("script");
   el.src = "data/covers.js";
   el.onload = () => {
-    covers = withLean(window.COVERS || []);
+    covers = (window.COVERS || []).map((c) => ({ id: c[0], lean: c[1], most: c[2] }));
     buildTiles();
     // reached by Tab before the list arrived: show it now if that button still has focus
     if (hub.current && hub.current.dataset.show === "covers") showCovers(hub.current);
@@ -53,36 +52,6 @@ function layout(vw, vh) {
   return out;
 }
 
-// How much each cover leans toward the big tiles: frequency and recency count the same, and
-// together they lean about as much as frequency alone did. Frequency counts every time an album
-// shows up, plus one more for each different song of it, so a new song counts double a repeat.
-// Covers with no date count as average.
-// Releases with more than one song get a little more (MULTI), so one-song singles lean less.
-const MULTI = 0.5;
-function withLean(list) {
-  const now = Date.now();
-  const freq = list.map((c) => Math.log(c[1] + (c[5] || 0) || 1));
-  const rec = list.map((c) => (c[2] ? -Math.log1p(Math.max(0, now - Date.parse(c[2])) / 864e5 / 30) : null));
-  const stats = (a) => {
-    const v = a.filter((x) => x !== null);
-    const m = v.reduce((t, x) => t + x, 0) / (v.length || 1);
-    return [m, Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length || 1)) || 1];
-  };
-  const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
-  const out = list.map((c, i) => ({
-    id: c[0],
-    soundtrack: c[3] === 1,
-    lean: (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c[4] > 1 ? MULTI : 0),
-  }));
-  // the biggest tile each cover may get, in cells across: the bottom quarter by lean stays 1 x 1,
-  // the next quarter stops at 3 x 3, and soundtracks stay 1 x 1
-  out.slice().sort((a, b) => a.lean - b.lean).forEach((c, i, all) => {
-    const r = i / all.length;
-    c.most = c.soundtrack || r < 0.25 ? 1 : r < 0.5 ? 3 : 4;
-  });
-  return out;
-}
-
 // Every cover has the same chance, and none repeats on one screen.
 function sample(list, n) {
   const a = list.slice();
@@ -103,7 +72,7 @@ function buildTiles() {
   const order = sample(covers, spots.length)
     .map((c) => ({ ...c, key: c.lean + 0.8 * gumbel() }))
     .sort((a, b) => b.key - a.key);
-  // each tile, biggest first, goes to the highest-scoring cover allowed that size (see withLean)
+  // each tile, biggest first, goes to the highest-scoring cover allowed that size
   const cell = spots[spots.length - 1].s, ids = [];
   for (const t of spots) {
     if (!order.length) break;

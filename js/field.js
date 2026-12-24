@@ -11,10 +11,11 @@ const overlap = (a, b) =>
   Math.max(0, Math.min(a.y + a.s, b.y + b.h) - Math.max(a.y, b.y));
 
 // Tries random spots and keeps the one that covers the buttons and the other fractals least.
+// While the buttons are faded out (body.idle, see hover.js) the whole screen is free.
 function place(s, others = live) {
   const vw = innerWidth, vh = innerHeight;
   const r = links.getBoundingClientRect();
-  const keep = { x: r.left - 20, y: r.top - 20, w: r.width + 40, h: r.height + 40 };
+  const keep = document.body.classList.contains("idle") ? { x: 0, y: 0, w: 0, h: 0 } : { x: r.left - 20, y: r.top - 20, w: r.width + 40, h: r.height + 40 };
   let best = null, bestScore = Infinity;
   for (let k = 0; k < 40; k++) {
     const c = { x: rand(-0.15 * s, vw - 0.85 * s), y: rand(-0.15 * s, vh - 0.85 * s), s };

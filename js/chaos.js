@@ -79,11 +79,17 @@ worker.onmessage = (e) => {
 // nearly nothing, so the page sends several and the worker keeps the first that looks good.
 const R = (lo, hi) => lo + Math.random() * (hi - lo);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// 3 to 12 sides, as the explorer offers: 3 to 6 are 4 times as likely as each of 7 to 9, and 16 times
+// as likely as each of 10 to 12. So 7 to 9 come up about 15% of the time and 10 to 12 about 4%.
+const SIDE_ODDS = [[3, 16], [4, 16], [5, 16], [6, 16], [7, 4], [8, 4], [9, 4], [10, 1], [11, 1], [12, 1]];
+function pickSides() {
+  let x = Math.random() * SIDE_ODDS.reduce((t, [, w]) => t + w, 0);
+  for (const [n, w] of SIDE_ODDS) if ((x -= w) < 0) return n;
+  return 3;
+}
 function randomSettings() {
   const rule = pick(["polygon", "restrict", "restrict"]);
-  // 3 to 12 sides, as the explorer offers. 3 to 6 are four times as likely as each of 7 to 12,
-  // so more than 6 comes up about a quarter of the time.
-  const sides = pick([3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12]);
+  const sides = pickSides();
   const s = { rule, sides, mid: Math.random() < 0.2, center: Math.random() < 0.2, jump: 2, radius: 0, hole: -1, holeAngle: 0, blocked: [], nsame: 1, raw: false };
   // A center shape to avoid, with either rule, one time in five: a circle about 30% of the
   // time, else a polygon of 3, 4, 5, 6 or 8 sides, evenly (the explorer's random settings

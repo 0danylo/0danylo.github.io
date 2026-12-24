@@ -1,7 +1,8 @@
 // Rebuilds data/covers.js, the album covers of the Spotify tools hover, from the owner's Spotify
 // account: top tracks, saved albums, own playlists and recent plays. Run each week by
 // .github/workflows/covers.yml with two secrets: SPOTIFY_CLIENT_SECRET (the app's) and
-// SPOTIFY_REFRESH_TOKEN (a read-only login). Choices made by hand live in curation.json.
+// SPOTIFY_REFRESH_TOKEN (a read-only login). Choices made by hand live in curation.json. The site
+// gets only each cover's lean and size limit, never play counts or dates.
 // It prints counts only, since the logs of a public repo are public. On any error, or when the
 // result looks far too small, it stops without writing anything.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -120,38 +121,76 @@ function build(albums, shown, oldFlag) {
   return covers.sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
 }
 
-const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, count, date, soundtrack, songs, unique]. The count
-// is how many times the album shows up across top tracks, saved albums, own playlists and recent plays
-// (duplicates merged); unique is how many different songs of it show up. The date is the newest playlist add,
-// album save or play; null for albums only in top tracks. Soundtrack is 1 for a soundtrack (picked by hand, by the
-// title and artist rules in _covers/curation.json, or for a new album by its Deezer genre or its artist's Spotify
-// genre in _covers/soundtrack.mjs): those only get the smallest tiles. Songs is how many
-// tracks the release has. Racy covers and others removed on request are left out (_covers/curation.json).
-// Rebuilt each week by _covers/update.mjs; edit curation.json, not this file.
+const HEAD = `// Album covers for the Spotify tools hover: [Spotify image id, lean, most, soundtrack]. Lean is how much the
+// cover leans toward the big tiles; most is the biggest tile it may get, in cells across (1, 3 or 4); soundtrack
+// is 1 for a soundtrack, which stays 1 x 1. Worked out by _covers/update.mjs from the owner's Spotify account
+// each week, so this file holds no play counts or dates. Racy covers and others removed on request are left out
+// (_covers/curation.json); edit that file, not this one.
 // Image URL: https://i.scdn.co/image/ab67616d0000 + size code (4851 = 64px, 1e02 = 300px, b273 = 640px) + id.
 `;
+
+// How much each cover leans toward the big tiles: frequency (every time an album shows up, plus
+// one more for each different song of it) and recency count the same, and together lean about as
+// much as frequency alone would; albums with more than one song lean MULTI more. Covers with no
+// date count as average recency.
+const MULTI = 0.5;
+function setLeans(list, now = Date.now()) {
+  const freq = list.map((c) => Math.log(c.count + (c.unique || 0) || 1));
+  const rec = list.map((c) => (c.date ? -Math.log1p(Math.max(0, now - Date.parse(c.date)) / 864e5 / 30) : null));
+  const stats = (a) => {
+    const v = a.filter((x) => x !== null);
+    const m = v.reduce((t, x) => t + x, 0) / (v.length || 1);
+    return [m, Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length || 1)) || 1];
+  };
+  const [fm, fs] = stats(freq), [rm, rs] = stats(rec);
+  list.forEach((c, i) => {
+    c.lean = (fs * ((freq[i] - fm) / fs + (rec[i] === null ? 0 : (rec[i] - rm) / rs))) / Math.SQRT2 + (c.songs > 1 ? MULTI : 0);
+  });
+}
+// The biggest tile each cover may get, in cells across: the bottom quarter by lean stays 1 x 1,
+// the next quarter stops at 3 x 3, and soundtracks stay 1 x 1.
+function setCaps(list) {
+  list.slice().sort((a, b) => a.lean - b.lean).forEach((c, i, all) => {
+    const r = i / all.length;
+    c.most = c.soundtrack || r < 0.25 ? 1 : r < 0.5 ? 3 : 4;
+  });
+}
+
+// The list on the site now: [id, lean, most, soundtrack], or the older [id, count, date,
+// soundtrack, songs, unique], whose leans are worked out the same way.
+function readOld() {
+  const src = readFileSync(OUT, "utf8");
+  const now = [...src.matchAll(/\["([0-9a-f]{24})", (-?[\d.]+), ([134]), ([01])\]/g)].map((m) => ({ id: m[1], lean: +m[2], soundtrack: +m[4] }));
+  if (now.length) return now;
+  const was = [...src.matchAll(/\["([0-9a-f]{24})", (\d+), (?:"([0-9-]+)"|null), ([01]), (\d+), (\d+)\]/g)]
+    .map((m) => ({ id: m[1], count: +m[2], date: m[3] || null, soundtrack: +m[4], songs: +m[5], unique: +m[6] }));
+  setLeans(was);
+  return was;
+}
 
 // COVERS_FROM=albums.json skips Spotify and builds from saved albums, for testing.
 const tok = COVERS_FROM ? null : await token();
 const { albums, lists } = COVERS_FROM
   ? { albums: JSON.parse(readFileSync(COVERS_FROM, "utf8")).map((a) => ({ ...a, songs: new Set(a.songs.map(norm)) })), lists: "offline" }
   : await collect(tok);
-const old = [...readFileSync(OUT, "utf8").matchAll(/\["([0-9a-f]{24})", (\d+), (?:"([0-9-]+)"|null), ([01]), (\d+), (\d+)\]/g)]
-  .map((m) => ({ id: m[1], count: +m[2], date: m[3] || null, soundtrack: +m[4], songs: +m[5], unique: +m[6] }));
+const old = readOld();
 const before = old.map((c) => c.id);
 const covers = build(albums, new Set(before), new Map(old.map((c) => [c.id, c.soundtrack])));
 // new albums the rules didn't flag: ask Deezer and Spotify's artist genres whether they're soundtracks
 const fresh = covers.filter((c) => c.isNew && !c.soundtrack);
 const auto = tok && fresh.length ? await soundtrackAlbums((p) => api(tok, p), fresh.flatMap((c) => c.albumIds)) : new Set();
 for (const c of fresh) if (c.albumIds.some((i) => auto.has(i))) c.soundtrack = 1;
+setLeans(covers);
 // Nothing leaves the site by itself: a cover whose album dropped out of the sources (an old recent
-// play, a song taken off a playlist) stays with its last numbers. Removals go in curation.exclude.
+// play, a song taken off a playlist) stays with its last lean. Removals go in curation.exclude.
 const seen = new Set(albums.map((a) => a.imageId)), exI = new Set(cur.exclude.imageIds);
 const kept = old.filter((c) => !seen.has(c.id) && !exI.has(c.id) && !(cur.groups.find((g) => g.includes(c.id)) || []).some((i) => seen.has(i)));
 covers.push(...kept);
-covers.sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
+setCaps(covers);
 if (covers.length < 0.8 * before.length) { console.log(`only ${covers.length} covers against ${before.length} before: not writing`); process.exit(1); }
-const fmt = (c) => `["${c.id}", ${c.count}, ${c.date ? `"${c.date}"` : "null"}, ${c.soundtrack}, ${c.songs}, ${c.unique}]`;
+// in id order, so the order says nothing either
+covers.sort((a, b) => (a.id < b.id ? -1 : 1));
+const fmt = (c) => `["${c.id}", ${c.lean.toFixed(2)}, ${c.most}, ${c.soundtrack}]`;
 const lines = [];
 for (let k = 0; k < covers.length; k += 4) lines.push(covers.slice(k, k + 4).map(fmt).join(", ") + ",");
 writeFileSync(OUT, HEAD + "window.COVERS = [\n" + lines.join("\n") + "\n];\n");
