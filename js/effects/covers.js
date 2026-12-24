@@ -3,8 +3,9 @@
 "use strict";
 const { burst, rand } = hub;
 // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
-// data/covers.js lists [image id, count, date, soundtrack, songs]: the count is how many times the album
-// shows up across top tracks, saved albums, playlists and recent plays; the date is the newest playlist
+// data/covers.js lists [image id, count, date, soundtrack, songs, unique]: the count is how many times the
+// album shows up across top tracks, saved albums, playlists and recent plays, unique how many different
+// songs of it do; the date is the newest playlist
 // add, album save or play (none for albums only in top tracks); soundtracks are marked 1 and only get the
 // smallest tiles; songs is how many tracks the release has. Each id is a Spotify image at 64, 300 or 640 px.
 const coverUrl = (id, px) => "https://i.scdn.co/image/ab67616d0000" + (px > 330 ? "b273" : px > 64 ? "1e02" : "4851") + id;
@@ -53,12 +54,14 @@ function layout(vw, vh) {
 }
 
 // How much each cover leans toward the big tiles: frequency and recency count the same, and
-// together they lean about as much as frequency alone did. Covers with no date count as average.
+// together they lean about as much as frequency alone did. Frequency counts every time an album
+// shows up, plus one more for each different song of it, so a new song counts double a repeat.
+// Covers with no date count as average.
 // Releases with more than one song get a little more (MULTI), so one-song singles lean less.
 const MULTI = 0.5;
 function withLean(list) {
   const now = Date.now();
-  const freq = list.map((c) => Math.log(c[1] || 1));
+  const freq = list.map((c) => Math.log(c[1] + (c[5] || 0) || 1));
   const rec = list.map((c) => (c[2] ? -Math.log1p(Math.max(0, now - Date.parse(c[2])) / 864e5 / 30) : null));
   const stats = (a) => {
     const v = a.filter((x) => x !== null);
