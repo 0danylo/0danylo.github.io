@@ -295,13 +295,31 @@ function live(m) {
   for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
   const job = choose(m, w, h), run = game(job);
   postMessage({ picked: job.picked, look: job.look, empty: job.empty });
-  // m.points is how many should land on screen; some land off it, so run more, up to 40
-  // million, and start the build-up at the same pace on screen
+  // m.points is how many should land on screen; some land off it, so run more, up to 40 million
   const share = Math.max(job.inView, 0.01);
   const total = Math.min(4e7, Math.max(m.points, Math.round(m.points / share)));
   const next = self.requestAnimationFrame ? (fn) => self.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
-  const top = Math.max(2000, Math.round(total / 150));
-  let done = 0, batch = m.still ? total : Math.min(top, Math.round(300 / share));
+  // A test of 100,000 points, then cleared, says how fast this machine draws this picture and
+  // about how many pixels the finished one lights (L): n points falling evenly on L pixels
+  // light L(1 - e^(-n/L)) of them.
+  const test = Math.min(100000, total), t = performance.now();
+  game({ ...job, seed: job.seed ^ 0x9e3779b9 })(test, count, w, h);
+  const rate = test / Math.max(1, performance.now() - t);
+  let lit = 0;
+  for (let i = 0; i < count.length; i++) if (count[i]) lit++;
+  count.fill(0);
+  const n = test * share, hit = (L) => L * (1 - Math.exp(-n / L));
+  let L = Math.max(1, lit), hi = w * h;
+  if (!lit || hit(hi) <= lit) L = hi;
+  for (let i = 0; i < 50 && hi - L > 1; i++) { const mid = (L + hi) / 2; if (hit(mid) < lit) L = mid; else hi = mid; }
+  // It builds up over BUILD ms (engine.js): by u = t / BUILD, enough points to light 95% u of
+  // those pixels, so sparse pictures fill in as slowly as dense ones, but no more than this
+  // machine draws in 60% of that time (the rest goes on shading). The rest of the points come
+  // after at the same speed, which only smooths the finished picture. A frame draws for at
+  // most about 20 ms.
+  const covered = (u) => -L * Math.log(1 - 0.95 * Math.min(1, u)) / share;
+  const shown = Math.min(total, rate * BUILD * 0.6), ends = Math.min(shown, covered(1));
+  let done = 0, t0 = 0;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's
   // level: 1/64 of the points into 8 x 8 px cells, so a cell holds what a block will per pixel.
@@ -314,10 +332,13 @@ function live(m) {
     lists: l && { ...l, ox: l.ox.map(div), oy: l.oy.map(div) } })(Math.round(total / (B * B)), cells, cw, ch);
   let level = pmax ? top1(cells, pmax) : 1;
   const frame = () => {
-    const k = Math.min(batch, total - done);
-    const max = run(k, count, w, h);
+    const now = performance.now();
+    if (!t0) t0 = now;
+    const el = now - t0;
+    const want = m.still ? total : Math.min(total, Math.round(el < BUILD ? Math.min(shown * builtBy(el), covered(el / BUILD)) : ends + (el - BUILD) * rate * 0.6));
+    const k = Math.min(Math.max(0, want - done), m.still ? total : Math.ceil(rate * 20));
+    const max = k ? run(k, count, w, h) : 0;
     done += k;
-    batch = Math.min(top, Math.ceil(batch * 1.08));
     if (max) {
       const frac = done / total, q = top1(cells, blockSums(count, w, h, cells, cw));
       if (m.still) level = q / (B * B);
