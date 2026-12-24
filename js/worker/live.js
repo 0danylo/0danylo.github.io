@@ -221,15 +221,24 @@ const looksGood = (j) => j.ex >= LOOKS.ex && j.empty <= LOOKS.empty;
 
 // The page sends random settings first and a saved fractal last: the first that looks good is
 // drawn, or the saved one if none does. Each gets a quick unzoomed look before the slower zoom.
+// avoid, if not -1, is how empty the last hover's screen was: the first good one at least 0.2
+// emptier or fuller is drawn. So the screen doesn't stay blank long, looking stops after 0.5 s
+// (then the first good one is drawn) and in any case after 1 s (then the saved one).
 function choose(m, w, h) {
-  const list = m.candidates || [m];
+  const list = m.candidates || [m], avoid = m.avoid == null ? -1 : m.avoid, t0 = performance.now();
+  let first = null;
   for (let i = 0; i < list.length - 1; i++) {
+    const t = performance.now() - t0;
+    if (first && t > 500) return first;
+    if (t > 1000) break;
     const c = { ...m, ...list[i] };
     if (!looksGood(cover(c, w, h, true))) continue;
     const job = cover(c, w, h);
-    if (looksGood(job)) return { ...job, picked: i };
+    if (!looksGood(job)) continue;
+    if (avoid < 0 || Math.abs(job.empty - avoid) >= 0.2) return { ...job, picked: i };
+    if (!first) first = { ...job, picked: i };
   }
-  return { ...cover({ ...m, ...list[list.length - 1] }, w, h), picked: list.length - 1 };
+  return first || { ...cover({ ...m, ...list[list.length - 1] }, w, h), picked: list.length - 1 };
 }
 
 // The fading fractals: the first of the page's random settings that looks good, or the saved
@@ -285,7 +294,7 @@ function live(m) {
   const img = ctx.createImageData(w, h);
   for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
   const job = choose(m, w, h), run = game(job);
-  postMessage({ picked: job.picked, look: job.look });
+  postMessage({ picked: job.picked, look: job.look, empty: job.empty });
   // m.points is how many should land on screen; some land off it, so run more, up to 40
   // million, and start the build-up at the same pace on screen
   const share = Math.max(job.inView, 0.01);
