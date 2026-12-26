@@ -2,9 +2,11 @@
 // /chaos-game/optimized/web/. Change it with care: several effects use it.
 "use strict";
 // How long the hovers take to build up, in ms, however many points they have (live.js,
-// solids.js). The 3D one has drawn (t / BUILD)^1.5 of its points by t ms, so it starts sparse.
+// solids.js). Both grow the points on screen a thousandfold over BUILD ms, so they start as a few
+// dots and fill in: builtBy(t) is the share of the 3D one's points drawn by t ms (1% by a third,
+// 10% by two thirds).
 const BUILD = 1500;
-const builtBy = (t) => Math.min(1, t / BUILD) ** 1.5;
+const builtBy = (t) => Math.min(1, Math.expm1(Math.log(1000) * t / BUILD) / 999);
 
 function seedRng(seed) {
   let s = seed >>> 0;

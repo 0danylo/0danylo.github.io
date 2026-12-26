@@ -188,7 +188,9 @@ function camera(vw, vh, rad, pitch, lift = 0) {
 // How bright: a quick sample of points, seen as the first frame will see them, finds where the
 // brightest 1% of lit 8 x 8 px blocks starts, as the 2D hover does. The gain puts that level at
 // 55% of white. Each point has to add at least 0.04 to show in the 8-bit picture, so where the
-// gain would come out lower, fewer points are drawn instead.
+// gain would come out lower, fewer points are drawn instead. While the points come in, each
+// counts for more (up to white), as in the 2D hover, so the solid looks about as bright all along
+// and fills in rather than brightening.
 function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points) {
   const N = 120000, B = 8, cw = Math.ceil(vw / B), ch = Math.ceil(vh / B), cells = new Float64Array(cw * ch);
   const { mv } = cam.at(yaw), f = 1 / set.jump, tan = Math.tan(6 * Math.PI / 180);
@@ -326,7 +328,7 @@ function showSolid(button) {
     gl.uniformMatrix4fv(u("mv"), false, mv);
     gl.uniform1f(u("dist"), cam.dist);
     gl.uniform1f(u("rad"), rad);
-    gl.uniform1f(u("gain"), gain);
+    gl.uniform1f(u("gain"), count < points ? Math.min(1, gain * points / Math.max(1, count)) : gain);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (count) gl.drawArrays(gl.POINTS, 0, count);
