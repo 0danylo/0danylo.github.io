@@ -21,7 +21,9 @@ function seedRng(seed) {
 }
 
 // Plays the chaos game. run(want, count, w, h) adds want points into count, a w x h grid,
-// and returns the highest count so far.
+// and returns the highest count so far. With blocks and bw, each point is also added to
+// blocks, the sums over 8 x 8 px blocks, bw of them a row (live.js), so they don't have to be
+// added up again from the whole grid.
 // The center shape to avoid, as the explorer has it: a circle (hole 0), or a regular polygon
 // with `hole` sides with its corners on that circle, a square on an edge and the others on a
 // corner pointing up, turned clockwise by `turn` radians. Returns its sides' outward unit
@@ -58,7 +60,7 @@ function game(m) {
   const lists = m.lists, nL = lists ? lists.n : 0, rL = lists ? lists.rL : 0;
   const lox = lists && lists.ox, loy = lists && lists.oy, aprob = lists && lists.aprob, aalias = lists && lists.aalias, K = nL + 1;
 
-  const run = function (want, count, w, h) {
+  const run = function (want, count, w, h, blocks, bw) {
     let drawn = 0, tries = 0;
     const maxTries = want * 64 + 4096;
     while (drawn < want && tries < maxTries) {
@@ -112,6 +114,7 @@ function game(m) {
         if (x < w && y < h) {
           const k = ++count[y * w + x];
           if (k > max) max = k;
+          if (blocks) blocks[(y >> 3) * bw + (x >> 3)]++;
         }
       }
       drawn++;

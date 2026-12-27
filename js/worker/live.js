@@ -268,31 +268,101 @@ function top1(cells, max) {
 // blocks starts, per pixel, times SOFT. Set on single pixels, a few very bright spots decide it,
 // and thin or sparse fractals come out dim. SOFT = 1.75 gives the typical picture the brightness
 // the single-pixel level gave (measured over 30 random hovers).
+// The block sums come from run() (engine.js) as the points land.
 const B = 8, SOFT = 1.75;
-function blockSums(count, w, h, out, cw) {
-  out.fill(0);
-  for (let y = 0; y < h; y++) {
-    const row = (y >> 3) * cw, base = y * w;
-    for (let x = 0; x < w; x++) out[row + (x >> 3)] += count[base + x];
-  }
+function highest(a) {
   let max = 0;
-  for (let i = 0; i < out.length; i++) if (out[i] > max) max = out[i];
+  for (let i = 0; i < a.length; i++) if (a[i] > max) max = a[i];
   return max;
 }
 
-// Linear shading against a given full-white level.
+// Linear shading against a given full-white level, on the CPU.
 function shadeAt(count, max, data, level) {
   const lut = new Uint8ClampedArray(max + 1);
   for (let k = 1; k <= max; k++) lut[k] = 255 * Math.min(1, k / level);
   for (let i = 0, o = 3; i < count.length; i++, o += 4) data[o] = lut[count[i]];
 }
 
+// The same shading on the graphics card, where WebGL 2 works in a worker: each frame only
+// copies the counts up, and the card works out every pixel's brightness, as the 3D hover is
+// drawn. Shading on the CPU went over every pixel each frame, which on a big screen or a slow
+// machine took most of the frame. Rounds as the CPU shading does. Null if it can't be used, and
+// then shadeAt is: also where WebGL would run on the CPU (no usable graphics card), as it is
+// slower than shadeAt there. All of it is tried on a spare canvas first, because once the real
+// one has a WebGL context it can't get a 2D one.
+const GL_OPTS = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true };
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i;
+function openGL(cv) {
+  try { return cv.getContext("webgl2", GL_OPTS); } catch (e) { return null; }
+}
+function cardShader(cv, w, h, count) {
+  if (typeof OffscreenCanvas !== "function") return null;
+  const test = openGL(new OffscreenCanvas(1, 1));
+  if (!test) return null;
+  const info = test.getExtension("WEBGL_debug_renderer_info");
+  const name = String(test.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : test.RENDERER));
+  const ok = !SOFTWARE.test(name) && test.getParameter(test.MAX_TEXTURE_SIZE) >= Math.max(w, h) && glShade(test, 1, 1, new Uint32Array(1));
+  const lose = test.getExtension("WEBGL_lose_context");
+  if (lose) lose.loseContext();
+  if (!ok) return null;
+  const gl = openGL(cv);
+  return gl && glShade(gl, w, h, count);
+}
+function glShade(gl, w, h, count) {
+  const part = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+  };
+  const vs = part(gl.VERTEX_SHADER, "#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }");
+  const fs = part(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float;\nprecision highp usampler2D;\n" +
+    "uniform usampler2D c;\nuniform float inv;\nuniform int H;\nout vec4 o;\n" +
+    "void main() {\n  uint k = texelFetch(c, ivec2(int(gl_FragCoord.x), H - 1 - int(gl_FragCoord.y)), 0).r;\n" +
+    "  float a = min(1.0, float(k) * inv);\n  o = vec4(a);\n}");
+  if (!vs || !fs) return null;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  gl.useProgram(prog);
+  // one triangle that covers the screen
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(prog, "p");
+  gl.enableVertexAttribArray(at);
+  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, w, h);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.uniform1i(gl.getUniformLocation(prog, "c"), 0);
+  gl.uniform1i(gl.getUniformLocation(prog, "H"), h);
+  const inv = gl.getUniformLocation(prog, "inv");
+  gl.viewport(0, 0, w, h);
+  gl.disable(gl.BLEND);
+  if (gl.getError() !== gl.NO_ERROR) return null;
+  return {
+    show(level) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_INT, count);
+      // the CPU table rounds 255 k / level to a byte; the card does the same with k / level
+      gl.uniform1f(inv, 1 / level);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}
+
 function live(m) {
   const cv = m.canvas, w = cv.width, h = cv.height;
-  const ctx = cv.getContext("2d");
   const count = new Uint32Array(w * h);
-  const img = ctx.createImageData(w, h);
-  for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
+  const card = cardShader(cv, w, h, count);
+  let ctx = null, img = null;
+  if (!card) {
+    ctx = cv.getContext("2d");
+    img = ctx.createImageData(w, h);
+    for (let o = 0; o < img.data.length; o += 4) img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
+  }
   const job = choose(m, w, h), run = game(job);
   postMessage({ picked: job.picked, look: job.look, empty: job.empty });
   // m.points is how many should land on screen; some land off it, so run more, up to 40 million
@@ -316,9 +386,13 @@ function live(m) {
   // and in step with the picture: the points on screen grow a thousandfold over BUILD ms
   // (engine.js), to 4 for each pixel the picture lights, so one lighting few pixels fills in as
   // slowly as one lighting many. Then the rest come as fast as this machine draws them, which
-  // only smooths the picture. A frame draws for at most about 20 ms.
+  // only smooths the picture.
+  // A frame that runs past the screen's refresh is shown a refresh late, so the build-up
+  // stutters. So the points get what is left of 80% of a refresh (the shortest time seen between
+  // frames) once the rest of the frame is paid for, timed as it goes; on a slow machine the
+  // build-up then falls behind the clock instead of stuttering.
   const grow = Math.log(1000) / BUILD, grown = (t) => ((4 * L) / share) * Math.expm1(grow * t) / 999;
-  let done = 0, t0 = 0;
+  let done = 0, t0 = 0, prev = 0, refresh = 1000 / 60, perPoint = 1 / rate, rest = 2;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's
   // level: 1/64 of the points into 8 x 8 px cells, so a cell holds what a block will per pixel.
@@ -330,19 +404,32 @@ function live(m) {
   const pmax = game({ ...job, seed: job.seed ^ 0x2545f491, verts: job.verts.map(div), cx: job.cx / B, cy: job.cy / B, r: job.r / B,
     lists: l && { ...l, ox: l.ox.map(div), oy: l.oy.map(div) } })(Math.round(total / (B * B)), cells, cw, ch);
   let level = pmax ? top1(cells, pmax) : 1;
-  const frame = () => {
+  const blocks = new Uint32Array(cw * ch);
+  // ts: the refresh's time, given when called for a refresh (the first frame is called on "go")
+  const frame = (ts) => {
     const now = performance.now();
     if (!t0) t0 = now;
+    if (ts !== undefined) {
+      if (prev) refresh = Math.max(4, Math.min(refresh, ts - prev));
+      prev = ts;
+    }
     const want = m.still ? total : Math.min(total, Math.round(grown(now - t0)));
-    const k = Math.min(Math.max(0, want - done), m.still ? total : Math.ceil(rate * 20));
-    const max = k ? run(k, count, w, h) : 0;
+    const budget = Math.max(1, refresh * 0.8 - rest);
+    const k = Math.min(Math.max(0, want - done), m.still ? total : Math.ceil(budget / perPoint));
+    const a = performance.now();
+    const max = k ? run(k, count, w, h, blocks, cw) : 0;
+    const b = performance.now();
+    // ms per point, from frames with enough points to time
+    if (k >= 20000) perPoint += ((b - a) / k - perPoint) * 0.3;
     done += k;
     if (max) {
-      const frac = done / total, q = top1(cells, blockSums(count, w, h, cells, cw));
+      const frac = done / total, q = top1(blocks, highest(blocks));
       if (m.still) level = q / (B * B);
       else if (q >= 30) level *= Math.exp(Math.max(-0.02, Math.min(0.02, Math.log(q / (B * B) / frac / level) * 0.15)));
-      shadeAt(count, max, img.data, Math.max(1e-6, level * frac * SOFT));
-      ctx.putImageData(img, 0, 0);
+      const at = Math.max(1e-6, level * frac * SOFT);
+      if (card) card.show(at);
+      else { shadeAt(count, max, img.data, at); ctx.putImageData(img, 0, 0); }
+      rest += (performance.now() - b - rest) * 0.3;
     }
     if (done < total) next(frame);
   };
