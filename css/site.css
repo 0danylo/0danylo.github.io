@@ -1,4 +1,4 @@
-/* Shared styles for the projects page: the page, the fading fractals, the hover layer and the buttons. */
+/* Shared styles for the home page: the page, the fading fractals, the hover layer and the buttons. */
 :root { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }

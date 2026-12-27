@@ -1,4 +1,4 @@
-// Shared by the scripts of the projects page. Each hover effect adds itself to hub.effects as
+// Shared by the scripts of the home page. Each hover effect adds itself to hub.effects as
 // { show(button), hide(), preload() } (only show is required), keyed by its button's data-show.
 window.hub = {
   effects: {},
