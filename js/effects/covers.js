@@ -24,8 +24,10 @@ function loadCoverList() {
     const n = covers.length || 1, mean = covers.reduce((s, c) => s + c.lean, 0) / n;
     nudge = 0.5 * Math.sqrt(covers.reduce((s, c) => s + (c.lean - mean) ** 2, 0) / n);
     buildTiles();
-    // reached by Tab before the list arrived: show it now if that button still has focus
-    if (hub.current && hub.current.dataset.show === "covers") showCovers(hub.current);
+    // shown before the list arrived (by Tab, or a tap): show it now if that button is still current
+    const then = waiting || (() => {});
+    waiting = null;
+    if (hub.current && hub.current.dataset.show === "covers") showCovers(hub.current).then(then);
   };
   document.head.appendChild(el);
 }
@@ -100,30 +102,47 @@ function buildTiles() {
   tiles = { box, vw, vh };
 }
 
+// Each cover fades in over FADE seconds (css --f): quicker on touch screens, where the page
+// opens once they all have (hub.build). None with reduced motion, as the CSS has no fades then.
+const FADE = hub.still ? 0 : hub.build < 1500 ? 0.5 : 0.8;
+let waiting = null;   // a show's promise while the list is still coming
+
+// Returns a promise that settles once every cover has faded in.
 function showCovers(from) {
-  if (!covers) { loadCoverList(); return; }
-  if (!tiles || tiles.vw !== innerWidth || tiles.vh !== innerHeight) {
-    if (tiles) tiles.box.remove();
-    buildTiles();
-  }
-  if (!tiles) return;
-  tiles.shown = true;
-  // fade in as a ripple from the hovered button; a cover still loading waits for its image and
-  // then fades in from there, rather than popping in halfway through or after its fade
-  const r = from.getBoundingClientRect();
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  const far = Math.hypot(innerWidth, innerHeight);
-  const box = tiles.box, start = performance.now();
-  for (const img of box.children) {
-    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy) / far;
-    img.style.setProperty("--d", d.toFixed(3) + "s");
-    if (img.complete && img.naturalWidth) { img.classList.add("on"); continue; }
-    img.decode().catch(() => {}).then(() => {
-      if (!tiles || tiles.box !== box || !tiles.shown || !img.naturalWidth) return;
-      img.style.setProperty("--d", Math.max(0, d - (performance.now() - start) / 1000).toFixed(3) + "s");
-      img.classList.add("on");
-    });
-  }
+  return new Promise((drawnIn) => {
+    if (!covers) { waiting = drawnIn; loadCoverList(); return; }
+    if (!tiles || tiles.vw !== innerWidth || tiles.vh !== innerHeight) {
+      if (tiles) tiles.box.remove();
+      buildTiles();
+    }
+    if (!tiles) { drawnIn(); return; }
+    tiles.shown = true;
+    // fade in as a ripple from the hovered button; a cover still loading waits for its image and
+    // then fades in from there, rather than popping in halfway through or after its fade
+    const r = from.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const far = Math.hypot(innerWidth, innerHeight);
+    const box = tiles.box, start = performance.now();
+    box.style.setProperty("--f", FADE + "s");
+    let left = box.children.length, end = start;
+    const faded = (wait) => {
+      end = Math.max(end, performance.now() + wait * 1000);
+      if (--left === 0) setTimeout(drawnIn, end - performance.now());
+    };
+    for (const img of box.children) {
+      const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy) / far;
+      img.style.setProperty("--d", d.toFixed(3) + "s");
+      if (img.complete && img.naturalWidth) { img.classList.add("on"); faded(FADE && d + FADE); continue; }
+      img.decode().catch(() => {}).then(() => {
+        if (!tiles || tiles.box !== box || !tiles.shown) return;
+        if (!img.naturalWidth) { faded(0); return; }
+        const late = Math.max(0, d - (performance.now() - start) / 1000);
+        img.style.setProperty("--d", late.toFixed(3) + "s");
+        img.classList.add("on");
+        faded(FADE && late + FADE);
+      });
+    }
+  });
 }
 
 // start loading a fresh sample of covers for next time right away; the old ones go after their fade

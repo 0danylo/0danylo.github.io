@@ -251,7 +251,7 @@ function showSolid(button) {
   cv.width = vw;
   cv.height = vh;
   const gl = cv.getContext("webgl", { antialias: false, depth: false, premultipliedAlpha: true });
-  if (!gl) { hub.effects.fractals.show(); return; }
+  if (!gl) return hub.effects.fractals.show();
   const prog = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, SOLID_VS], [gl.FRAGMENT_SHADER, SOLID_FS]]) {
     const sh = gl.createShader(type);
@@ -296,13 +296,17 @@ function showSolid(button) {
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.viewport(0, 0, vw, vh);
 
+  // drawn in once all the points have come
+  let drawnIn;
+  const whenDrawn = new Promise((res) => { drawnIn = res; });
   const w = new Worker(workerUrl);
   w.onmessage = (e) => {
     const data = new Uint16Array(e.data.data);
     gl.bufferSubData(gl.ARRAY_BUFFER, e.data.offset * 8, data);
     count = e.data.offset + data.length / 4;
+    if (count >= points) drawnIn();
   };
-  w.postMessage({ type: "points3d", verts, allowed: sh.allowed, jump: set.jump, points, seed: Math.floor(Math.random() * 2 ** 31), still });
+  w.postMessage({ type: "points3d", verts, allowed: sh.allowed, jump: set.jump, points, seed: Math.floor(Math.random() * 2 ** 31), still, build: hub.build });
 
   // While it shows, the button opens the 3D explorer on these settings, seen from this angle.
   const link = () => {
@@ -346,6 +350,7 @@ function showSolid(button) {
   it.raf = requestAnimationFrame(frame);
   cv.getBoundingClientRect();
   cv.classList.add("on");
+  return whenDrawn;
 }
 
 // shapeOf, growth, dimension, randomSettings, randomTurn, placed, anglesOf, settings (to force one)

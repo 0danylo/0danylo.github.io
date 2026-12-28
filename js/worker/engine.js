@@ -4,9 +4,9 @@
 // How long the hovers take to build up, in ms, however many points they have (live.js,
 // solids.js). Both grow the points on screen a thousandfold over BUILD ms, so they start as a few
 // dots and fill in: builtBy(t) is the share of the 3D one's points drawn by t ms (1% by a third,
-// 10% by two thirds).
+// 10% by two thirds). The page can send another length (hub.build: 1000 on touch screens).
 const BUILD = 1500;
-const builtBy = (t) => Math.min(1, Math.expm1(Math.log(1000) * t / BUILD) / 999);
+const builtBy = (t, ms = BUILD) => Math.min(1, Math.expm1(Math.log(1000) * t / ms) / 999);
 
 function seedRng(seed) {
   let s = seed >>> 0;
