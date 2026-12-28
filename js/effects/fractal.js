@@ -100,14 +100,13 @@ function prepare() {
   // random settings first, a saved fractal last in case none of them looks good
   const sets = [...Array.from({ length: TRIES }, () => randomSettings({ sides })), presetState(PRESETS[index])];
   const candidates = sets.map(jobFor);
-  const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates, avoid: last && last.empty != null ? last.empty : -1, build: hub.build };
-  const p = { vw, vh, cv, w: null, sets, candidates, turn, G, index, sides: cornersOf(index), pick: null, button: null, drawnIn: null };
+  const job = { points: Math.min(6000000, Math.round(vw * vh * 4.5)), still, candidates, avoid: last && last.empty != null ? last.empty : -1 };
+  const p = { vw, vh, cv, w: null, sets, candidates, turn, G, index, sides: cornersOf(index), pick: null, button: null };
   if (cv.transferControlToOffscreen) {
     const off = cv.transferControlToOffscreen();
     p.w = new Worker(workerUrl);
-    // the worker says which settings it drew and where it zoomed, then when it has built up
+    // the worker says which settings it drew, and where it zoomed
     p.w.onmessage = (e) => {
-      if (e.data.built) { if (p.drawnIn) p.drawnIn(); return; }
       p.pick = e.data;
       if (whole === p) picked(p);
     };
@@ -139,7 +138,6 @@ function showFractal(button) {
   p.button = button;
   whole = p;
   burst.appendChild(p.cv);
-  const whenDrawn = new Promise((res) => { p.drawnIn = res; });
   if (p.w) {
     p.w.postMessage({ type: "go" });
     if (p.pick) picked(p);
@@ -155,7 +153,6 @@ function showFractal(button) {
       ctx.translate(vw / 2, vh / 2);
       ctx.rotate(turn);
       ctx.drawImage(tmp, -S / 2, -S / 2, S, S);
-      p.drawnIn();
     });
     last = { sides: p.sides, empty: null };
     const k = p.sets.length - 1;
@@ -163,7 +160,6 @@ function showFractal(button) {
   }
   p.cv.getBoundingClientRect();
   p.cv.classList.add("on");
-  return whenDrawn;
 }
 
 // randomSettings is also read by tests

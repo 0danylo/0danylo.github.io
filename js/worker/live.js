@@ -391,10 +391,8 @@ function live(m) {
   // stutters. So the points get what is left of 80% of a refresh (the shortest time seen between
   // frames) once the rest of the frame is paid for, timed as it goes; on a slow machine the
   // build-up then falls behind the clock instead of stuttering.
-  // Once the build-up is drawn the page is told (built), for touch screens, which open the page then.
-  const build = m.build || BUILD, grow = Math.log(1000) / build, grown = (t) => ((4 * L) / share) * Math.expm1(grow * t) / 999;
-  const builtAt = Math.min(total, Math.round(grown(build)));
-  let done = 0, t0 = 0, prev = 0, refresh = 1000 / 60, perPoint = 1 / rate, rest = 2, told = false;
+  const grow = Math.log(1000) / BUILD, grown = (t) => ((4 * L) / share) * Math.expm1(grow * t) / 999;
+  let done = 0, t0 = 0, prev = 0, refresh = 1000 / 60, perPoint = 1 / rate, rest = 2;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's
   // level: 1/64 of the points into 8 x 8 px cells, so a cell holds what a block will per pixel.
@@ -433,7 +431,6 @@ function live(m) {
       else { shadeAt(count, max, img.data, at); ctx.putImageData(img, 0, 0); }
       rest += (performance.now() - b - rest) * 0.3;
     }
-    if (!told && done >= builtAt) { told = true; postMessage({ built: true }); }
     if (done < total) next(frame);
   };
   // got ready ahead of the hover: draw when the page says "go" (main.js)

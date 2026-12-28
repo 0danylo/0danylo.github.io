@@ -69,10 +69,32 @@ nav a:hover { border-color: rgba(255, 255, 255, 0.6); background: rgba(20, 20, 2
 body[data-show] nav a { background: rgba(8, 8, 10, 0.88); }
 nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 nav b { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+/* Touch screens: after a first tap the button shows its effect and "Tap again" under its label
+   (js/hover.js). The label moves up to make room, so the button keeps its size. No double-tap
+   zoom on the buttons, so a quick second tap opens the page. */
+nav a { position: relative; touch-action: manipulation; }
+nav b { position: relative; top: 0; transition: top 0.2s ease; }
+nav a.armed b { top: -5px; }
+nav .again {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+nav a.armed .again { opacity: 0.7; visibility: visible; transition: opacity 0.2s ease, visibility 0s; }
 /* with a mouse, after a moment with no input and no button hovered (js/hover.js) */
 body.idle nav { opacity: 0; transition-duration: 0.8s; }
 body.nocursor, body.nocursor * { cursor: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  #field canvas, #field, #burst .fade, #burst .fade.on, nav { transition: none !important; }
+  #field canvas, #field, #burst .fade, #burst .fade.on, nav, nav b, nav .again { transition: none !important; }
 }

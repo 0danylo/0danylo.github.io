@@ -4,14 +4,13 @@
 const { burst, links, canHover, effects } = hub;
 
 // Clicking a hovered button focuses it, which fires show() again; leave the effect running.
-// Returns the effect's promise that it has drawn in, if it was shown now.
 function show(a) {
-  if (hub.current === a && burst.querySelector(".on")) return null;
+  if (hub.current === a && burst.querySelector(".on")) return;
   clear();
   hub.fractalField.stop();
   hub.current = a;
   document.body.dataset.show = a.dataset.show;
-  return effects[a.dataset.show].show(a);
+  effects[a.dataset.show].show(a);
 }
 
 function clear() {
@@ -51,40 +50,43 @@ function linkWithoutHref(a) {
   a.addEventListener("mouseleave", () => a.removeAttribute("href"));
 }
 
-// Touch screens have no hovering, so a tap shows the button's effect, drawn in about 1 s
-// (hub.build), and opens its page once the effect says it has drawn in, or after CAP ms if it
-// hasn't by then. Tapping it again opens the page at once. Tapping anywhere else, or coming back
-// to this page with the Back button, puts the page back as it was. With Ctrl, Cmd, Shift or Alt
-// held, the link opens as usual, at once.
-const CAP = 3000;
-let opening = null;
-function tap(a, e) {
-  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  if (opening && opening.a === a) { go(); return; }
-  if (opening) clearTimeout(opening.cap);
-  const it = { a, cap: 0 };
-  opening = it;
-  const drawn = show(a) || new Promise((res) => setTimeout(res, hub.build));
-  const open = () => { if (opening === it) go(); };
-  Promise.resolve(drawn).then(open);
-  it.cap = setTimeout(open, CAP);
-}
-// While the chaos effects show, their button links to the explorer with what is on screen.
-function go() {
-  clearTimeout(opening.cap);
-  location.href = opening.a.dataset.href || opening.a.href;
+// Touch screens have no hovering. The first tap on a button shows its effect and "Tap again"
+// on the button; a second tap opens its page. Tapping anywhere else puts the page back, so the
+// next tap on a button shows a new effect: a way to look through what each can make. A tap on
+// another button shows that one's. From the keyboard (Enter) or with Ctrl, Cmd, Shift or Alt
+// held, the link opens at once, as it does without JavaScript.
+// The first tap is stopped on its way down to the button, so nothing on the button sees it:
+// GoatCounter counts the tap that opens the page, not the ones that only look.
+let armed = null;
+function disarm() {
+  if (!armed) return;
+  armed.classList.remove("armed");
+  armed = null;
 }
 function putBack() {
-  if (!opening) return;
-  clearTimeout(opening.cap);
-  opening = null;
+  if (!armed) return;
+  disarm();
   hide();
 }
 if (!canHover) {
+  for (const a of links.querySelectorAll("a[data-show]")) {
+    const again = document.createElement("small");
+    again.className = "again";
+    again.textContent = "Tap again";
+    a.appendChild(again);
+  }
+  links.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-show]");
+    if (!a || a === armed || e.detail === 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    disarm();
+    armed = a;
+    a.classList.add("armed");
+    show(a);
+  }, true);
   addEventListener("pointerdown", (e) => { if (!(e.target.closest && e.target.closest("nav a[data-show]"))) putBack(); }, true);
-  // Back to this page from the cache: it would still show the effect, and its timers would go on
-  addEventListener("pagehide", () => { if (opening) clearTimeout(opening.cap); });
+  // back to this page from the cache with the Back button: as it was before the tap
   addEventListener("pageshow", (e) => { if (e.persisted) putBack(); });
 }
 
@@ -127,13 +129,13 @@ for (const a of links.querySelectorAll("a[data-show]")) {
     linkWithoutHref(a);
     a.addEventListener("mouseenter", () => show(a));
     a.addEventListener("mouseleave", () => { if (hub.current === a) hide(); });
-  } else a.addEventListener("click", (e) => tap(a, e));
+  }
   a.addEventListener("focus", () => {
     if (!canHover && !a.matches(":focus-visible")) return;
     preload();
     show(a);
   });
   // only hide this button's own effect: clicking another button blurs this one first
-  a.addEventListener("blur", () => { if (hub.current === a && !opening) hide(); });
+  a.addEventListener("blur", () => { if (hub.current === a && !armed) hide(); });
 }
 })();

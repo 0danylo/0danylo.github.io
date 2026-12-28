@@ -102,11 +102,8 @@ function showCharts() {
   for (let y = oy; y + lw <= H; y += gy) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: at(y), y2: at(y) }, svg);
   for (let x = ox; x + lw <= W; x += gx) svgEl("line", { class: "grid", x1: at(x), x2: at(x), y1: 0, y2: vh }, svg);
 
-  // each graph draws itself in 1.2 s, starting 0.15 s after the one before, and a dot fades in
-  // over 0.25 s as its line reaches it; on touch screens, where the page opens once they are
-  // drawn (hub.build), 0.75, 0.05 and 0.1 s, so all of it takes 1 s
-  const quick = hub.build < 1500, DRAW = quick ? 0.75 : 1.2, NEXT = quick ? 0.05 : 0.15, DOT = quick ? 0.1 : 0.25;
-  svg.style.setProperty("--df", DOT + "s");
+  // each graph draws itself in 1.2 s, starting 0.15 s after the one before
+  const DRAW = 1.2;
   // Four graphs, one in each style, with four different shapes, in a random order, so any
   // style can have any shape and any place. The first spans the whole page; the other three
   // share it in bands.
@@ -126,7 +123,7 @@ function showCharts() {
     const vals = walk(n, style === "step", shape);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
-    const delay = k * NEXT;
+    const delay = k * 0.15;
     // where along the line each point sits, so dots appear as the line reaches them
     const along = [0];
     for (let i = 1; i < pts.length; i++) {
@@ -154,8 +151,6 @@ function showCharts() {
   charts = svg;
   svg.getBoundingClientRect();   // start from undrawn so the lines animate
   svg.classList.add("on", "drawn");
-  // drawn once the last graph's line and dots are (at once with reduced motion)
-  return new Promise((drawnIn) => setTimeout(drawnIn, hub.still ? 0 : (3 * NEXT + DRAW + DOT) * 1000));
 }
 
 hub.effects.charts = { show: showCharts };
