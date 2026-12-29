@@ -163,18 +163,20 @@ function stopSolid(now) {
 }
 
 // The camera: a narrow view from far off, so the near side doesn't loom over the far side and
-// pull the shape off center. The shape is a little taller than the screen, so it runs off the
-// top and bottom. Turn about the vertical axis, tilt toward the viewer, step back, then
-// perspective (columns of 4, as WebGL takes them).
+// pull the shape off center. The ball around the shape is about as wide as the longer side of
+// the screen, so the shape fills most of it and runs off the shorter sides, but at most FILL_MAX
+// times the shorter side, so very wide screens still show enough of it. A bigger shape comes from
+// a narrower view, not a closer camera. Turn about the vertical axis, tilt toward the viewer, step
+// back, then perspective (columns of 4, as WebGL takes them).
+const FILL = 0.95, FILL_MAX = 2.1, FAR_OFF = 8.3;
 function camera(vw, vh, rad, pitch, lift = 0) {
-  const tan = Math.tan(6 * Math.PI / 180);
-  const across = Math.min(1.15 * vh, 0.95 * vw);
-  const dist = Math.max(1.5 * rad, rad * vh / (tan * across));
+  const across = Math.min(FILL * Math.max(vw, vh), FILL_MAX * Math.min(vw, vh));
+  const dist = FAR_OFF * rad, tan = vh / (FAR_OFF * across);   // tan: of half the view's height
   const near = Math.max(0.05, dist - 1.1 * rad), far = dist + 1.1 * rad;
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
   const fx = vh / vw / tan, fy = 1 / tan, A = (far + near) / (near - far), B = 2 * far * near / (near - far);
   return {
-    dist,
+    dist, tan,
     at(yaw) {
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const mv = [cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, lift, -dist, 1];
@@ -193,7 +195,7 @@ function camera(vw, vh, rad, pitch, lift = 0) {
 // and fills in rather than brightening.
 function brightness(sh, set, verts, cam, yaw, rad, vw, vh, points) {
   const N = 120000, B = 8, cw = Math.ceil(vw / B), ch = Math.ceil(vh / B), cells = new Float64Array(cw * ch);
-  const { mv } = cam.at(yaw), f = 1 / set.jump, tan = Math.tan(6 * Math.PI / 180);
+  const { mv } = cam.at(yaw), f = 1 / set.jump, { tan } = cam;
   let x = verts[0], y = verts[1], z = verts[2], last = 0;
   for (let i = -64; i < N; i++) {
     const ok = sh.allowed[last], j = ok[(Math.random() * ok.length) | 0];
