@@ -1,18 +1,13 @@
 // Charted button: made-up graphs drawing themselves across the screen.
 (() => {
 "use strict";
-const { burst, rand } = hub;
+const { burst, rand, still } = hub;
 // Charted: four made-up graphs in its styles (line, line and points, points, steps), each
 // wandering through its own part of the screen. New shapes every time.
-const SVG = "http://www.w3.org/2000/svg";
-let charts = null;
-
-function svgEl(name, attrs, parent) {
-  const e = document.createElementNS(SVG, name);
-  for (const k in attrs) e.setAttribute(k, attrs[k]);
-  parent.appendChild(e);
-  return e;
-}
+// They are drawn on a canvas, and each frame only adds the bit of line and the dots that are new.
+// As SVG (animated dash offsets, about a hundred fading dots) the browser repainted the whole
+// screen every frame, which lagged on phones.
+let charts = null;   // the canvas showing, and its next frame
 
 // The made-up shapes a graph can follow, as y over t from 0 to 1. "jumps" (in walk) is one more.
 const gauss = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
@@ -85,73 +80,129 @@ function walk(n, hold, shape) {
 // Blues of different lightness and hue, Charted's own #338ced always among them
 const BLUES = ["#338ced", "#7cc0ff", "#2a5fc4", "#4cc3e6", "#8494ff", "#1f86c7"];
 
+// each graph draws itself in 1.2 s, starting 0.15 s after the one before; a dot fades in over
+// 0.25 s from when the line reaches it
+const DRAW = 1.2, NEXT = 0.15, DOT = 0.25;
+
+function removeCharts() {
+  if (!charts) return;
+  cancelAnimationFrame(charts.raf);
+  charts.cv.remove();
+  charts = null;
+}
+
 function showCharts() {
-  if (charts) charts.remove();
+  removeCharts();
   const vw = innerWidth, vh = innerHeight;
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("class", "fade charts");
-  svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+  const dpr = devicePixelRatio || 1, W = Math.round(vw * dpr), H = Math.round(vh * dpr);
+  const cv = document.createElement("canvas");
+  cv.className = "fade whole charts";
+  cv.width = W;
+  cv.height = H;
+  const x = cv.getContext("2d");
   // Grid centered on the screen, its cells 5% wider than tall, since equal ones look tall.
   // Worked out in device pixels, so each line covers whole pixels and all look equally thick
   // at any display scaling.
-  const dpr = devicePixelRatio || 1, W = Math.round(vw * dpr), H = Math.round(vh * dpr);
   const gy = Math.round(Math.max(56, vh / 11) * dpr), gx = Math.round(gy * 1.05);
   const lw = Math.max(1, Math.round(dpr)), ox = Math.floor((W % gx) / 2), oy = Math.floor((H % gy) / 2);
-  const at = (p) => (p + lw / 2) / dpr;
-  svg.style.setProperty("--gw", lw / dpr + "px");
-  for (let y = oy; y + lw <= H; y += gy) svgEl("line", { class: "grid", x1: 0, x2: vw, y1: at(y), y2: at(y) }, svg);
-  for (let x = ox; x + lw <= W; x += gx) svgEl("line", { class: "grid", x1: at(x), x2: at(x), y1: 0, y2: vh }, svg);
+  x.fillStyle = "rgba(255, 255, 255, 0.08)";
+  for (let y = oy; y + lw <= H; y += gy) x.fillRect(0, y, W, lw);
+  for (let q = ox; q + lw <= W; q += gx) x.fillRect(q, 0, lw, H);
+  // from here on in page px
+  x.setTransform(W / vw, 0, 0, H / vh, 0, 0);
+  x.lineJoin = x.lineCap = "round";
 
-  // each graph draws itself in 1.2 s, starting 0.15 s after the one before
-  const DRAW = 1.2;
   // Four graphs, one in each style, with four different shapes, in a random order, so any
   // style can have any shape and any place. The first spans the whole page; the other three
   // share it in bands.
   const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
   const shapes = shuffle([...Object.keys(SHAPES), "jumps"]);
-  const graphs = shuffle(["line", "lineWithPoints", "points", "step"]).map((style, k) => ({ style, shape: shapes[k] }));
+  const styles = shuffle(["line", "lineWithPoints", "points", "step"]);
+  // a different blue for each graph, solid rather than see-through, so dots don't brighten
+  // where graphs cross, and a graph's line and dots match
   const blues = [BLUES[0], ...BLUES.slice(1).sort(() => Math.random() - 0.5)].slice(0, 4).sort(() => Math.random() - 0.5);
-  graphs.forEach(({ style, shape }, k) => {
-    // a different blue for each graph, solid rather than see-through, so dots don't brighten
-    // where graphs cross, and a graph's line and dots match
-    const g = svgEl("g", {}, svg);
-    g.style.setProperty("--c", blues[k]);
+  const graphs = styles.map((style, k) => {
     const all = k === 0, band = k - 1;
     const mid = all ? vh / 2 : vh * (0.16 + 0.34 * band);
     const span = all ? vh * 0.6 : Math.min(vh * rand(0.2, 0.32), 2 * (mid - 16), 2 * (vh - 16 - mid));
     const n = Math.max(6, Math.round(vw / { line: 22, lineWithPoints: 44, points: 30, step: 70 }[style]));
-    const vals = walk(n, style === "step", shape);
+    const vals = walk(n, style === "step", shapes[k]);
     const pts = vals.map((v, i) => [-12 + ((vw + 24) * (i + rand(-0.3, 0.3))) / (n - 1), mid + (0.5 - v) * span]);
     pts.sort((a, b) => a[0] - b[0]);
-    const delay = k * 0.15;
-    // where along the line each point sits, so dots appear as the line reaches them
-    const along = [0];
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-      along.push(along[i - 1] + (style === "step" ? Math.abs(x1 - x0) + Math.abs(y1 - y0) : Math.hypot(x1 - x0, y1 - y0)));
+    // the corners the line passes (steps go across, then up or down) and how far along each is
+    const line = [pts[0]], along = [0];
+    const dots = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py] = pts[i];
+      if (i) for (const c of style === "step" ? [[px, line[line.length - 1][1]], [px, py]] : [[px, py]]) {
+        const [lx, ly] = line[line.length - 1];
+        along.push(along[along.length - 1] + Math.hypot(c[0] - lx, c[1] - ly));
+        line.push(c);
+      }
+      if ((style === "points" || style === "lineWithPoints") && px >= -6 && px <= vw + 6) dots.push({ x: px, y: py, at: along[along.length - 1], shown: 0 });
     }
     const total = along[along.length - 1] || 1;
-    if (style !== "points") {
-      let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-      for (const [x, y] of pts.slice(1)) d += style === "step" ? `H${x.toFixed(1)}V${y.toFixed(1)}` : `L${x.toFixed(1)},${y.toFixed(1)}`;
-      const path = svgEl("path", { d, pathLength: 1 }, g);
-      path.style.setProperty("--d", delay + "s");
-      path.style.setProperty("--t", DRAW + "s");
-    }
-    if (style === "points" || style === "lineWithPoints") {
-      pts.forEach(([x, y], i) => {
-        if (x < -6 || x > vw + 6) return;
-        const dot = svgEl("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: style === "points" ? 5 : 4.5 }, g);
-        dot.style.setProperty("--d", (delay + (along[i] / total) * DRAW).toFixed(3) + "s");
-      });
-    }
+    for (const d of dots) d.at = k * NEXT + (d.at / total) * DRAW;   // when it starts to show, in s
+    return { color: blues[k], start: k * NEXT, line, along, total, dots, drawLine: style !== "points", r: style === "points" ? 5 : 4.5, i: 0, tip: pts[0], done: 0 };
   });
 
-  burst.appendChild(svg);
-  charts = svg;
-  svg.getBoundingClientRect();   // start from undrawn so the lines animate
-  svg.classList.add("on", "drawn");
+  // Adds to the picture what came since the last frame, t seconds in.
+  const draw = (t) => {
+    for (const g of graphs) {
+      const to = Math.min(1, Math.max(0, (t - g.start) / DRAW)) * g.total;
+      if (g.drawLine && to > g.done) {
+        x.globalAlpha = 1;
+        x.strokeStyle = g.color;
+        x.lineWidth = 2.5;
+        x.beginPath();
+        x.moveTo(...g.tip);
+        while (g.i + 1 < g.line.length && g.along[g.i + 1] <= to) x.lineTo(...g.line[++g.i]);
+        if (g.i + 1 < g.line.length) {
+          const [ax, ay] = g.line[g.i], [bx, by] = g.line[g.i + 1], f = (to - g.along[g.i]) / (g.along[g.i + 1] - g.along[g.i]);
+          g.tip = [ax + (bx - ax) * f, ay + (by - ay) * f];
+          x.lineTo(...g.tip);
+        }
+        x.stroke();
+      }
+      g.done = to;
+      // A dot fades in by being drawn again each frame over what is there, each time just
+      // see-through enough to bring it to its opacity by now. The last time is solid, so it
+      // ends up on top of its line.
+      x.fillStyle = g.color;
+      x.strokeStyle = "#000";
+      x.lineWidth = 2;
+      for (const d of g.dots) {
+        if (d.shown === 1 || t < d.at) continue;
+        const u = Math.min(1, (t - d.at) / DOT), a = 1 - (1 - u) * (1 - u);
+        x.globalAlpha = (a - d.shown) / (1 - d.shown);
+        d.shown = a;
+        x.beginPath();
+        x.arc(d.x, d.y, g.r, 0, 2 * Math.PI);
+        x.fill();
+        x.stroke();
+      }
+    }
+  };
+  const END = 3 * NEXT + DRAW + DOT, it = { cv, raf: 0 };
+  let t0 = 0;
+  const frame = (now) => {
+    if (!t0) t0 = now;
+    const t = (now - t0) / 1000;
+    draw(t);
+    if (t < END) it.raf = requestAnimationFrame(frame);
+  };
+  charts = it;
+  burst.appendChild(cv);
+  if (still) draw(END); else it.raf = requestAnimationFrame(frame);
+  cv.getBoundingClientRect();   // start from invisible so it fades in
+  cv.classList.add("on");
 }
 
-hub.effects.charts = { show: showCharts };
+// goes once it has faded out
+function hideCharts() {
+  const old = charts;
+  if (old) setTimeout(() => { if (charts === old) removeCharts(); }, 450);
+}
+
+hub.effects.charts = { show: showCharts, hide: hideCharts };
 })();

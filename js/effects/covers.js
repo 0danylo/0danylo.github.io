@@ -108,16 +108,17 @@ function showCovers(from) {
   }
   if (!tiles) return;
   tiles.shown = true;
-  // fade in as a ripple from the hovered button; a cover still loading waits for its image and
-  // then fades in from there, rather than popping in halfway through or after its fade
+  // Fade in as a ripple from the hovered button, about as many covers a second on every screen:
+  // a phone has about half as many as a computer, so there the ripple takes up to twice as long.
+  // Each starts once its image has loaded and been decoded, or it would pop in partway through
+  // its fade.
   const r = from.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const far = Math.hypot(innerWidth, innerHeight);
   const box = tiles.box, start = performance.now();
+  const spread = Math.min(2, Math.max(1, 100 / box.children.length));
   for (const img of box.children) {
-    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy) / far;
-    img.style.setProperty("--d", d.toFixed(3) + "s");
-    if (img.complete && img.naturalWidth) { img.classList.add("on"); continue; }
+    const d = Math.hypot(img.offsetLeft + img.offsetWidth / 2 - cx, img.offsetTop + img.offsetHeight / 2 - cy) / far * spread;
     img.decode().catch(() => {}).then(() => {
       if (!tiles || tiles.box !== box || !tiles.shown || !img.naturalWidth) return;
       img.style.setProperty("--d", Math.max(0, d - (performance.now() - start) / 1000).toFixed(3) + "s");
