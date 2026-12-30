@@ -384,22 +384,22 @@ function live(m) {
   for (let i = 0; i < 50 && hi - L > 1; i++) { const mid = (L + hi) / 2; if (hit(mid) < lit) L = mid; else hi = mid; }
   // It builds up by the clock and in step with the picture: over BUILD ms the points on screen
   // grow to 4 for each pixel the picture lights, so one lighting few pixels fills in as slowly as
-  // one lighting many. A steady 8% of them makes it look even (pace() in engine.js; measured
-  // over random hovers: about 12, 28, 53 and 81% as bright as the finished picture at each
-  // quarter second). Then the rest come as fast as this machine draws them, which
-  // only smooths the picture.
+  // one lighting many (pace() in engine.js). Then the rest come as fast as this machine draws
+  // them, which only smooths the picture.
   // A frame that runs past the screen's refresh is shown a refresh late, so the build-up
   // stutters. So the points get what is left of 80% of a refresh (the shortest time seen between
   // frames) once the rest of the frame is paid for, timed as it goes; on a slow machine the
   // build-up then falls behind the clock instead of stuttering.
-  const grown = (t) => ((4 * L) / share) * pace(t, 0.08);
+  const built = Math.min(total, (4 * L) / share);
+  const grown = (t) => (t < BUILD ? built * pace(t) : total);
   let done = 0, t0 = 0, prev = 0, refresh = 1000 / 60, perPoint = 1 / rate, rest = 2;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's
   // level: 1/64 of the points into 8 x 8 px cells, so a cell holds what a block will per pixel.
-  // Each frame uses that times the share drawn so far, so a pixel only brightens as points land
-  // on it. Once the blocks hold enough points to measure the level (30), it eases toward the
-  // measure by at most 2% a frame, so the finished picture is shaded on its own points.
+  // Each frame uses that times the share drawn so far, and more while the picture builds up, so
+  // it starts dimmer (pace() in engine.js). Once the blocks hold enough points to measure the
+  // level (30), it eases toward the measure by at most 2% a frame, so the finished picture is
+  // shaded on its own points.
   const cw = Math.ceil(w / B), ch = Math.ceil(h / B), cells = new Uint32Array(cw * ch);
   const l = job.lists, div = (v) => v / B;
   const pmax = game({ ...job, seed: job.seed ^ 0x2545f491, verts: job.verts.map(div), cx: job.cx / B, cy: job.cy / B, r: job.r / B,
@@ -427,7 +427,7 @@ function live(m) {
       const frac = done / total, q = top1(blocks, highest(blocks));
       if (m.still) level = q / (B * B);
       else if (q >= 30) level *= Math.exp(Math.max(-0.02, Math.min(0.02, Math.log(q / (B * B) / frac / level) * 0.15)));
-      const at = Math.max(1e-6, level * frac * SOFT);
+      const at = Math.max(1e-6, level * frac * SOFT * Math.sqrt(Math.max(1, built / done)));
       if (card) card.show(at);
       else { shadeAt(count, max, img.data, at); ctx.putImageData(img, 0, 0); }
       rest += (performance.now() - b - rest) * 0.3;
