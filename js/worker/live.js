@@ -382,16 +382,17 @@ function live(m) {
   let L = Math.max(1, lit), hi = w * h;
   if (!lit || hit(hi) <= lit) L = hi;
   for (let i = 0; i < 50 && hi - L > 1; i++) { const mid = (L + hi) / 2; if (hit(mid) < lit) L = mid; else hi = mid; }
-  // It builds up as it did when each frame drew 8% more than the one before, but by the clock
-  // and in step with the picture: the points on screen grow a thousandfold over BUILD ms
-  // (engine.js), to 4 for each pixel the picture lights, so one lighting few pixels fills in as
-  // slowly as one lighting many. Then the rest come as fast as this machine draws them, which
+  // It builds up by the clock and in step with the picture: over BUILD ms the points on screen
+  // grow to 4 for each pixel the picture lights, so one lighting few pixels fills in as slowly as
+  // one lighting many. A steady 8% of them makes it look even (pace() in engine.js; measured
+  // over random hovers: about 12, 28, 53 and 81% as bright as the finished picture at each
+  // quarter second). Then the rest come as fast as this machine draws them, which
   // only smooths the picture.
   // A frame that runs past the screen's refresh is shown a refresh late, so the build-up
   // stutters. So the points get what is left of 80% of a refresh (the shortest time seen between
   // frames) once the rest of the frame is paid for, timed as it goes; on a slow machine the
   // build-up then falls behind the clock instead of stuttering.
-  const grow = Math.log(1000) / BUILD, grown = (t) => ((4 * L) / share) * Math.expm1(grow * t) / 999;
+  const grown = (t) => ((4 * L) / share) * pace(t, 0.08);
   let done = 0, t0 = 0, prev = 0, refresh = 1000 / 60, perPoint = 1 / rate, rest = 2;
   // Measured on the points so far, the full-white level jumps while blocks hold few points, and
   // each jump flashes the screen darker. So a quick pass first finds the finished picture's

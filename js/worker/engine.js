@@ -2,11 +2,14 @@
 // /chaos-game/optimized/web/. Change it with care: several effects use it.
 "use strict";
 // How long the hovers take to build up, in ms, however many points they have (live.js,
-// solids.js). Both grow the points on screen a thousandfold over BUILD ms, so they start as a few
-// dots and fill in: builtBy(t) is the share of the 3D one's points drawn by t ms (1% by a third,
-// 10% by two thirds).
+// solids.js), and the share of the points drawn t ms in. Early on each dot shows at full white,
+// so a tenth of the points already make the screen about three quarters as bright as it ends up.
+// Points at a steady pace alone would look done in a fraction of a second; growing a thousandfold
+// alone, it looks stalled for the first half second and then all comes at once. So a small part
+// of them (steady) comes at an even pace and the rest grow a thousandfold: the picture then fills
+// in at about an even pace to the eye.
 const BUILD = 1500;
-const builtBy = (t) => Math.min(1, Math.expm1(Math.log(1000) * t / BUILD) / 999);
+const pace = (t, steady) => steady * t / BUILD + (1 - steady) * Math.expm1(Math.log(1000) * t / BUILD) / 999;
 
 function seedRng(seed) {
   let s = seed >>> 0;

@@ -1,8 +1,8 @@
 // Chaos game 3D hover: points of a fractal solid, sent in growing chunks. Uses seedRng() from engine.js.
 "use strict";
 // 3D: the chaos game with a solid's corners (x, y, z from -1 to 1). Sends the points in chunks,
-// as x, y, z from 0 to 65535 plus a spare slot, so the solid can be seen filling in over BUILD ms
-// (engine.js); a chunk is at most a 12th of them, so a slow machine takes longer instead.
+// as x, y, z from 0 to 65535 plus a spare slot, so the solid can be seen filling in over BUILD ms,
+// 2% of them at a steady pace so it looks even (pace() in engine.js); a chunk is at most a 12th of them, so a slow machine takes longer instead.
 function points3d(m) {
   const v = m.verts, V = v.length / 3, f = 1 / m.jump;
   // the vertices each may be followed by, under the rule: list[start[u] .. start[u] + len[u])
@@ -15,7 +15,7 @@ function points3d(m) {
   const step = () => {
     const now = performance.now();
     if (!t0) t0 = now;
-    const want = m.still ? m.points : Math.round(m.points * builtBy(now - t0));
+    const want = m.still ? m.points : Math.round(m.points * Math.min(1, pace(now - t0, 0.02)));
     const n = Math.min(Math.max(0, want - done), m.still ? m.points : Math.ceil(m.points / 12)), out = new Uint16Array(n * 4);
     for (let i = 0; i < n; ) {
       const ab = (a + b) | 0;
