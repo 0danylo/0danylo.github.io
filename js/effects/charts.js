@@ -83,6 +83,9 @@ const BLUES = ["#338ced", "#7cc0ff", "#2a5fc4", "#4cc3e6", "#8494ff", "#1f86c7"]
 // each graph draws itself in 1.2 s, starting 0.15 s after the one before; a dot fades in over
 // 0.25 s from when the line reaches it
 const DRAW = 1.2, NEXT = 0.15, DOT = 0.25;
+// line thickness, and the space a line leaves around its own dots, in px. Nothing is drawn in
+// that space, so other graphs' lines can be seen passing through it.
+const LINE = 2.5, GAP = 2.5;
 
 function removeCharts() {
   if (!charts) return;
@@ -141,9 +144,11 @@ function showCharts() {
       }
       if ((style === "points" || style === "lineWithPoints") && px >= -6 && px <= vw + 6) dots.push({ x: px, y: py, at: along[along.length - 1], shown: 0 });
     }
-    const total = along[along.length - 1] || 1;
+    const total = along[along.length - 1] || 1, r = style === "points" ? 4 : 3.5;
     for (const d of dots) d.at = k * NEXT + (d.at / total) * DRAW;   // when it starts to show, in s
-    return { color: blues[k], start: k * NEXT, line, along, total, dots, drawLine: style !== "points", r: style === "points" ? 5 : 4.5, i: 0, tip: pts[0], done: 0 };
+    // cut: how far from each corner the line stops; its round end reaches LINE / 2 further
+    const cut = style === "lineWithPoints" ? r + GAP + LINE / 2 : 0;
+    return { color: blues[k], start: k * NEXT, line, along, total, dots, drawLine: style !== "points", r, cut, i: 0, done: 0 };
   });
 
   // Adds to the picture what came since the last frame, t seconds in.
@@ -153,33 +158,33 @@ function showCharts() {
       if (g.drawLine && to > g.done) {
         x.globalAlpha = 1;
         x.strokeStyle = g.color;
-        x.lineWidth = 2.5;
+        x.lineWidth = LINE;
         x.beginPath();
-        x.moveTo(...g.tip);
-        while (g.i + 1 < g.line.length && g.along[g.i + 1] <= to) x.lineTo(...g.line[++g.i]);
-        if (g.i + 1 < g.line.length) {
-          const [ax, ay] = g.line[g.i], [bx, by] = g.line[g.i + 1], f = (to - g.along[g.i]) / (g.along[g.i + 1] - g.along[g.i]);
-          g.tip = [ax + (bx - ax) * f, ay + (by - ay) * f];
-          x.lineTo(...g.tip);
+        // the new part of each stretch between two corners; round ends make them join up
+        for (; g.i + 1 < g.line.length; g.i++) {
+          const [ax, ay] = g.line[g.i], [bx, by] = g.line[g.i + 1], a = g.along[g.i], b = g.along[g.i + 1];
+          const p = Math.max(g.done, a + g.cut), q = Math.min(to, b - g.cut);
+          if (q > p) {
+            x.moveTo(ax + ((bx - ax) * (p - a)) / (b - a), ay + ((by - ay) * (p - a)) / (b - a));
+            x.lineTo(ax + ((bx - ax) * (q - a)) / (b - a), ay + ((by - ay) * (q - a)) / (b - a));
+          }
+          if (b > to) break;
         }
         x.stroke();
       }
       g.done = to;
       // A dot fades in by being drawn again each frame over what is there, each time just
-      // see-through enough to bring it to its opacity by now. The last time is solid, so it
-      // ends up on top of its line.
+      // see-through enough to bring it to its opacity by now. Until the last time it is a pixel
+      // smaller, since drawing its smooth edge again and again would make it jagged.
       x.fillStyle = g.color;
-      x.strokeStyle = "#000";
-      x.lineWidth = 2;
       for (const d of g.dots) {
         if (d.shown === 1 || t < d.at) continue;
         const u = Math.min(1, (t - d.at) / DOT), a = 1 - (1 - u) * (1 - u);
         x.globalAlpha = (a - d.shown) / (1 - d.shown);
         d.shown = a;
         x.beginPath();
-        x.arc(d.x, d.y, g.r, 0, 2 * Math.PI);
+        x.arc(d.x, d.y, u < 1 ? g.r - 0.7 / dpr : g.r, 0, 2 * Math.PI);
         x.fill();
-        x.stroke();
       }
     }
   };
