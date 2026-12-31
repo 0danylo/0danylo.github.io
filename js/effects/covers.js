@@ -3,7 +3,8 @@
 "use strict";
 const { burst, rand } = hub;
 // Album covers tile the whole screen in squares of a few sizes, like the playlist collages.
-// data/covers.js lists [image id, lean, most, soundtrack], worked out each week by _covers/update.mjs:
+// data/covers.js lists [image id, lean, most, soundtrack], worked out each week and added when the
+// site is published (.github/workflows/pages.yml):
 // lean is how much a cover leans toward the big tiles (how often and how lately its album was
 // played), most the biggest tile it may get in cells across (soundtracks get 1). Each id is a
 // Spotify image at 64, 300 or 640 px, or with a slash the site's own image file.

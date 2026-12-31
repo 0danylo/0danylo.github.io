@@ -1,0 +1,80 @@
+# Publishes the page. The Spotify tools hover's cover list comes from a private repo; on Mondays a
+# job there rebuilds it from Spotify first. It logs counts only.
+name: Publish the page
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "23 9 * * 1"   # Mondays, 09:23 UTC
+  workflow_dispatch:
+    inputs:
+      update_covers:
+        description: Rebuild the cover list from Spotify first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  covers:
+    if: github.event_name == 'schedule' || inputs.update_covers
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: 0danylo/home-covers
+          ssh-key: ${{ secrets.COVERS_DEPLOY_KEY }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node update.mjs
+        env:
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+      - name: Save the list if it changed
+        run: |
+          if git diff --quiet -- covers.js; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Update Spotify covers" -- covers.js
+          git push -q
+      # GitHub turns schedules off in public repos after 60 days without a commit; this turns it back on
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable" --silent
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: covers
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: 0danylo/home-covers
+          ssh-key: ${{ secrets.COVERS_DEPLOY_KEY }}
+          persist-credentials: false
+          path: _covers
+      - run: |
+          cp _covers/covers.js data/covers.js
+          mkdir _site && cp -r index.html css js data icons robots.txt sitemap.xml _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

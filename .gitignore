@@ -1,1 +1,3 @@
-_covers/node_modules/
+# the cover list, from a private repo (see .github/workflows/pages.yml)
+/_covers/
+/data/covers.js
