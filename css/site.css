@@ -68,7 +68,7 @@ nav a {
 nav a:hover, nav a.armed { border-color: rgba(255, 255, 255, 0.6); }
 /* while a button's effect shows (hovered, tapped or focused), all four are see-through, label
    included, so more of the effect is visible */
-body[data-show] nav a { opacity: 0.75; }
+body[data-show] nav a { opacity: 0.8; }
 nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 nav b { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
 /* Touch screens: after a first tap the button shows its effect and "Tap again" under its label
