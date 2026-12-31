@@ -43,7 +43,7 @@ main {
   place-items: center;
   padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
 }
-/* four buttons in one column, all as wide as the longest label, like the bars of the page's tab icon */
+/* five buttons in one column, all as wide as the longest label, like the bars of the page's tab icon */
 nav {
   display: grid;
   grid-template-columns: max-content;
@@ -66,7 +66,7 @@ nav a {
   transition: border-color 0.2s, background-color 0.2s, opacity 0.2s;
 }
 nav a:hover, nav a.armed { border-color: rgba(255, 255, 255, 0.6); }
-/* while a button's effect shows (hovered, tapped or focused), all four are see-through, label
+/* while a button's effect shows (hovered, tapped or focused), all five are see-through, label
    included, so more of the effect is visible */
 body[data-show] nav a { opacity: 0.8; }
 nav a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
