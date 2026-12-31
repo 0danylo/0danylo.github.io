@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - run: npm ci --prefix _covers --ignore-scripts   # reads cover pictures, to find duplicates
       - run: node _covers/update.mjs
         env:
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
