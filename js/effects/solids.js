@@ -22,25 +22,6 @@ const CUBE = signs([[1, 1, 1]]);
 const OCTA = signs(cyc([1, 0, 0]));
 const ICOSA = signs(cyc([0, 1, PHI]));
 const DODECA = signs([[1, 1, 1], ...cyc([0, 1 / PHI, PHI])]);
-// corners, and directions to the face centers (the corners of the dual solid)
-const SOLIDS = {
-  tetrahedron: { v: TETRA, faces: TETRA.map((p) => p.map((x) => -x)) },
-  cube: { v: CUBE, faces: OCTA },
-  octahedron: { v: OCTA, faces: CUBE },
-  dodecahedron: { v: DODECA, faces: ICOSA },
-  icosahedron: { v: ICOSA, faces: DODECA },
-};
-// what to fall back on: ones that look good, from the 3D explorer's makers
-const PRESETS = [
-  { shape: "tetrahedron", rule: "any", jump: 2 },
-  { shape: "octahedron", rule: "any", jump: 1.8 },
-  { shape: "cube", rule: "any", jump: 1.5 },
-  { shape: "cube", center: true, rule: "any", jump: 1.5 },
-  { shape: "cube", rule: "noneighbor", jump: 2 },
-  { shape: "tetrahedron", faces: true, rule: "any", jump: 1.8 },
-  { shape: "icosahedron", rule: "noneighbor", jump: 1.8 },
-];
-
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // pairs of points at the shortest distance between any two
@@ -51,6 +32,40 @@ function closestPairs(pts) {
   for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (dist3(pts[i], pts[j]) < best * (1 + 1e-6)) pairs.push([i, j]);
   return pairs;
 }
+// the middles of a solid's edges
+const middles = (pts) => closestPairs(pts).map(([i, j]) => pts[i].map((x, k) => (x + pts[j][k]) / 2));
+// The corners are the 3D explorer's, so its links show the same view.
+const HALF = Math.SQRT1_2;
+const PYRAMID = [[0, 0.75, 0], [HALF, -0.25, HALF], [HALF, -0.25, -HALF], [-HALF, -0.25, -HALF], [-HALF, -0.25, HALF]];
+const TRUNC_TETRA = signs(cyc([3, 1, 1])).filter((p) => p[0] * p[1] * p[2] > 0);
+// corners, and directions to the face centers; those marked `fixed` take no extra points
+const SOLIDS = {
+  tetrahedron: { v: TETRA, faces: TETRA.map((p) => p.map((x) => -x)) },
+  cube: { v: CUBE, faces: OCTA },
+  octahedron: { v: OCTA, faces: CUBE },
+  dodecahedron: { v: DODECA, faces: ICOSA },
+  icosahedron: { v: ICOSA, faces: DODECA },
+  pyramid: { v: PYRAMID, faces: [[0, -1, 0], [1, HALF, 0], [-1, HALF, 0], [0, HALF, 1], [0, HALF, -1]] },
+  cuboctahedron: { v: middles(CUBE), faces: [...CUBE, ...OCTA] },
+  truncatedtetrahedron: { v: TRUNC_TETRA, faces: CUBE },
+  truncatedcube: { v: signs(cyc([Math.SQRT2 - 1, 1, 1])), faces: [...CUBE, ...OCTA] },
+  icosidodecahedron: { v: middles(ICOSA), faces: [...ICOSA, ...DODECA] },
+  // the Mosely snowflake: a cube cut into 27, without its 8 corners
+  mosely: { v: [...middles(CUBE), ...OCTA, [0, 0, 0]], faces: [], fixed: true },
+};
+// what to fall back on: ones that look good, from the 3D explorer's makers
+const PRESETS = [
+  { shape: "tetrahedron", rule: "any", jump: 2 },
+  { shape: "octahedron", rule: "any", jump: 1.8 },
+  { shape: "cube", rule: "any", jump: 1.5 },
+  { shape: "cube", center: true, rule: "any", jump: 1.5 },
+  { shape: "cube", rule: "noneighbor", jump: 2 },
+  { shape: "tetrahedron", faces: true, rule: "any", jump: 1.8 },
+  { shape: "icosahedron", rule: "noneighbor", jump: 1.8 },
+  { shape: "pyramid", rule: "any", jump: 2 },
+  { shape: "truncatedtetrahedron", rule: "any", jump: 1.5 },
+  { shape: "truncatedcube", rule: "any", jump: 2 - Math.SQRT1_2 },
+];
 
 // The points of a setting, and the vertices each may be followed by under its rule. Neighbors
 // are points at the shortest distance; under No neighbors a point may still follow itself.
@@ -111,9 +126,9 @@ const R = (lo, hi) => lo + Math.random() * (hi - lo);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 function randomSettings() {
   for (let tries = 0; tries < 20; tries++) {
+    const shape = pick([...Object.keys(SOLIDS), "cube"]), extra = (odds) => !SOLIDS[shape].fixed && Math.random() < odds;
     const s = {
-      shape: pick(["tetrahedron", "cube", "cube", "octahedron", "dodecahedron", "icosahedron"]),
-      mid: Math.random() < 0.2, faces: Math.random() < 0.2, center: Math.random() < 0.25,
+      shape, mid: extra(0.2), faces: extra(0.2), center: extra(0.25),
       rule: pick(["any", "any", "norepeat", "noneighbor"]),
     };
     const g = growth(shapeOf(s));
@@ -267,10 +282,10 @@ function showSolid(button) {
   const u = (n) => gl.getUniformLocation(prog, n);
 
   const set = hub.effects.solids.settings || randomSettings(), sh = shapeOf(set);
-  // Tipped to a random orientation, so it doesn't always stand the same way up. A tetrahedron
-  // stands flat on a face, tip up, and spins about the line through its tip: turned any other
-  // way its outline leans to one side and it can't both spin in place and look centered.
-  const Q = set.shape === "tetrahedron" ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : randomTurn(), { pts } = placed(sh.v, Q);
+  // Tipped to a random orientation, so it doesn't always stand the same way up. A tetrahedron or
+  // pyramid stands flat on a face, tip up, and spins about the line through its tip: turned any
+  // other way its outline leans to one side and it can't both spin in place and look centered.
+  const Q = set.shape === "tetrahedron" || set.shape === "pyramid" ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : randomTurn(), { pts } = placed(sh.v, Q);
   const R = Math.max(...pts.flat().map(Math.abs));
   const verts = Float64Array.from(pts.flat().map((x) => x / R));
   const rad = Math.max(...pts.map((q) => Math.hypot(...q))) / R;
